@@ -107,12 +107,19 @@ object BibleRepo {
      * topics) ships only in BSB (English) and NPNCB (Nepali) — every OTHER
      * translation borrows its topics from those, matched by verse number,
      * which is exactly what the online fetchers did. */
-    private val packMemo = mutableMapOf<String, JsonNode?>()
+    /* The pack cache is read from CONCURRENT background coroutines now (the
+     * reader loads the chapter and the cross-references on Dispatchers.Default
+     * at the same time), so a mutable HashMap would race. Same pattern as
+     * SongsRepo.bookSnapshot: an immutable map swapped atomically by reference
+     * — single-reference reads/writes are consistent on JVM and native; the
+     * worst case under a race is one redundant asset parse. */
+    @kotlin.concurrent.Volatile
+    private var packSnapshot: Map<String, JsonNode?> = emptyMap()
 
     private fun packFor(transId: String): JsonNode? {
-        if (transId in packMemo) return packMemo[transId]
+        packSnapshot[transId]?.let { return it }
         val node = bundledTextAsset("bible/$transId.json")?.let { parseJson(it) }
-        packMemo[transId] = node
+        packSnapshot = packSnapshot + (transId to node)
         return node
     }
 

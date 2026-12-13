@@ -41,7 +41,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -56,19 +55,25 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.Bookmark
 import com.scriptura.metropulse.core.MyNote
+import com.scriptura.metropulse.core.RichNoteSpan
 import com.scriptura.metropulse.core.RichStyle
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
-import com.scriptura.metropulse.core.clearRichTags
+import com.scriptura.metropulse.core.addRichStyle
+import com.scriptura.metropulse.core.adjustRichSpans
+import com.scriptura.metropulse.core.buildRichRaw
+import com.scriptura.metropulse.core.clearRichSpans
 import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.noteDateDay
 import com.scriptura.metropulse.core.noteDateDayShort
 import com.scriptura.metropulse.core.noteDateTimeFull
 import com.scriptura.metropulse.core.parseRichNote
+import com.scriptura.metropulse.core.removeRichStyle
 import com.scriptura.metropulse.core.richNotePlain
+import com.scriptura.metropulse.core.richStylesAt
+import com.scriptura.metropulse.core.richStylesOver
 import com.scriptura.metropulse.core.scripturaTheme
-import com.scriptura.metropulse.core.toggleRichTag
 
 /* Home overlay routes — Saved Verses (bookmarks + notes),
  * matching the web app's favorites / notes pages (BB / uH):
@@ -217,63 +222,37 @@ private fun RichStyle.noteSpanStyle(): SpanStyle = when (this) {
     RichStyle.SUB -> SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.72.em)
 }
 
-/** Builds the styled AnnotatedString of a stored rich-note body. */
-private fun richNoteAnnotated(raw: String): AnnotatedString {
-    val p = parseRichNote(raw)
+/** WYSIWYG note editor rendering: the styles are a parallel list of ranges
+ *  over the field's PLAIN text — the transformation changes NO character
+ *  (identity OffsetMapping), it only paints. With zero hidden characters the
+ *  IME sees exactly the text the user sees, so autocorrect, composing
+ *  regions, backspace and selection handles all behave natively. The
+ *  previous design hid <b>…</b> markers inside the field text and mapped
+ *  every edit back through guessed offset tables — measured failures: an
+ *  autocorrect commit inside a styled run produced "hel" for "helo"→"hello",
+ *  double-space→period mangled words, keystrokes were swallowed after styled
+ *  text. The identity mapping removes that entire bug class by construction. */
+private fun richRenderTransformation(
+    spans: List<RichNoteSpan>,
+): VisualTransformation = VisualTransformation { text ->
     val b = AnnotatedString.Builder()
-    b.append(p.plain)
-    p.spans.forEach { s -> b.addStyle(s.style.noteSpanStyle(), s.start, s.end) }
-    return b.toAnnotatedString()
-}
-
-/** WYSIWYG note editor transformation: the tags never render — the enclosed
- *  text is styled instead — and the caret/selection offsets map through the
- *  tag-skipped positions so editing behaves exactly like plain typing. */
-private val richNoteTransformation = VisualTransformation { text ->
-    val p = parseRichNote(text.text)
-    val annotated = richNoteAnnotated(text.text)
-    TransformedText(annotated, RichOffsetMap(p.offsetMap))
-}
-
-/** [androidx.compose.ui.text.input.OffsetMapping] over the parser's
- *  monotonic original→visual offset table (one entry per kept character,
- *  plus the end sentinel). A caret offset is a boundary BETWEEN characters,
- *  so the correct visual position of raw offset P is the number of kept
- *  characters strictly BEFORE P — i.e. the last table entry with o < P gives
- *  v, and the boundary AFTER that character is v + 1. The previous code
- *  returned v (the boundary BEFORE that character), which placed the caret
- *  one character short at every position adjacent to a hidden tag: after
- *  tapping a style chip the caret rendered mid-word, typed characters landed
- *  OUTSIDE the style pair (unstyled), and selections highlighted one char
- *  less — the "notes options are not working" bug. Note bodies are small,
- *  and the table is strictly monotonic, so the walk is exact for every
- *  position the editor can hand us. */
-private class RichOffsetMap(val table: List<Pair<Int, Int>>) : OffsetMapping {
-    override fun originalToTransformed(offset: Int): Int {
-        var acc = 0
-        for ((o, v) in table) {
-            if (o < offset) acc = v + 1 else break
-        }
-        return acc
+    b.append(text)
+    val n = text.length
+    spans.forEach { s ->
+        if (s.start < s.end && s.end <= n) b.addStyle(s.style.noteSpanStyle(), s.start, s.end)
     }
-
-    override fun transformedToOriginal(offset: Int): Int {
-        var acc = 0
-        for ((o, v) in table) {
-            if (v < offset) acc = o + 1 else break
-        }
-        return acc
-    }
+    TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
 }
 
 /* The reference notes editor's formatting bar — B · 𝘐 · U · T̶ | ⌦ · X² · X₂,
  * one row of chips above the note body (same to same with the reference
  * recording: the first group is the four text styles, a thin divider, then
  * the momentary clear-format chip and the two script toggles). Style chips
- * wrap the editor's current selection in their rich tag (toggleRichTag);
- * the field renders the result WYSIWYG so the styles appear as soon as the
- * chip is tapped. The clear chip never latches — it strips every style
- * overlapping the selection and disarms typing mode (onClear). */
+ * apply/remove their style over the editor's current selection in plain-text
+ * coordinates (or arm typing mode at a collapsed caret); the field renders
+ * the result WYSIWYG so the styles appear as soon as the chip is tapped. The
+ * clear chip never latches — it strips every style overlapping the selection
+ * and disarms typing mode (onClear). */
 @Composable
 private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit, onClear: () -> Unit) {
     val inkOn = scColors().primary
@@ -394,55 +373,29 @@ private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit,
     }
 }
 
-/* Styles covering the editor's current selection — the toolbar highlights the
- * chips of the style the caret is typing in (the reference shows the B chip
- * lit while bold text is being typed). Selection is mapped raw→plain through
- * the parser's offset table so hidden tags never confuse the highlight. */
-private fun richActiveStyles(raw: String, selStart: Int, selEnd: Int): Set<RichStyle> {
-    val p = parseRichNote(raw)
-    // same kept-characters-strictly-before rule as RichOffsetMap — the old
-    // nearest-left lookup was one character short at tag boundaries
-    fun toVis(o: Int): Int {
-        var acc = 0
-        for ((ro, vo) in p.offsetMap) {
-            if (ro < o) acc = vo + 1 else break
-        }
-        return acc
-    }
-    val a = minOf(toVis(selStart), toVis(selEnd))
-    val b = maxOf(toVis(selStart), toVis(selEnd))
+/* Chip state for the toolbar — plain-text coordinates, no tag mapping:
+ * • a real selection → the styles covering the WHOLE selection (tapping one
+ *   toggles it over the selection);
+ * • a collapsed caret → the styles the next typed characters will inherit
+ *   (the style of the character to the LEFT of the caret — the standard
+ *   editor rule — minus the ones the user switched off), plus the armed
+ *   typing-mode styles. This is what keeps the B chip lit while bold text is
+ *   being typed. */
+private fun richActiveStyles(
+    spans: List<RichNoteSpan>,
+    selStart: Int,
+    selEnd: Int,
+    pending: Set<RichStyle>,
+    suppressed: Set<RichStyle>,
+): Set<RichStyle> {
+    val a = minOf(selStart, selEnd)
+    val b = maxOf(selStart, selEnd)
     return if (a == b) {
-        // collapsed caret: light the chip when the caret sits INSIDE or right
-        // at the END of a styled run (inside the pair, just before its close
-        // tag — typing there CONTINUES the style). The strict-overlap test
-        // used for real selections left the chip dark at exactly that spot,
-        // so the user read the option as not working while creating.
-        p.spans.filter { it.start < a && it.end >= a }.map { it.style }.toSet()
+        val inherited = if (a > 0) richStylesAt(spans, a - 1) else emptySet()
+        (inherited - suppressed) + pending
     } else {
-        p.spans.filter { it.start < b && it.end > a }.map { it.style }.toSet()
+        richStylesOver(spans, a, b)
     }
-}
-
-/* Geometry of a typed-mode pair inside the raw body: the joined open tags
- * ("<b><i>"), the styled characters between them, and the joined close tags
- * ("</i></b>"). */
-private class ArmedRun(
-    val openStart: Int,
-    val contentStart: Int,
-    val closeStart: Int,
-    val closeEnd: Int,
-)
-
-/** Locates the typing-mode pair whose open sequence starts at [openAt].
- *  [opens]/[closes] are the exact joined tag strings the wrap wrote, so the
- *  geometry is exact for pairs this editor created; a stale index (the pair
- *  moved or was deleted) simply returns null and typing mode re-arms. */
-private fun locateArmedRun(text: String, openAt: Int, opens: String, closes: String): ArmedRun? {
-    if (openAt < 0 || openAt + opens.length > text.length) return null
-    if (!text.startsWith(opens, openAt)) return null
-    val closeAt = text.indexOf(closes, openAt + opens.length)
-    if (closeAt < 0) return null
-    return ArmedRun(openAt, openAt + opens.length, closeAt, closeAt + closes.length)
 }
 
 /* Editor target: noteId == null → a NEW note (inside parentId when nesting);
@@ -498,7 +451,10 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
     val shown = if (q.isEmpty()) roots else roots.filter { r ->
         subtreeMatches(r, notes, q)
     }
-    val verseNotes = remember(notes.size) { store.bookmarks().filter { it.note.isNotBlank() } }
+    // verse notes (from the reader's bookmarks) — parsed ONCE per entry into
+    // the Notes overlay; the old key (notes.size) went stale when a verse note
+    // was edited without the free-notes count changing
+    val verseNotes = remember { store.bookmarks().filter { it.note.isNotBlank() } }
 
     /* Box root so the floating + button and the toast can pin to the bottom
      * edges over the scrolling list (Column align only knows Horizontal). */
@@ -966,27 +922,34 @@ private fun NoteEditorView(
 ) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val existing = remember(target) { target.noteId?.let { store.myNote(it) } }
+    // stored body → plain text + styled ranges ONCE at open time
+    val seed = remember(target) { existing?.body?.let { parseRichNote(it) } }
     var title by remember(target) { mutableStateOf(existing?.title ?: "") }
-    // TextFieldValue so the B I U S̶ x² x₂ bar can read/replace the SELECTION —
-    // the text is the raw rich body (tags included); the field renders it
-    // WYSIWYG through richNoteTransformation
-    var bodyField by remember(target) { mutableStateOf(TextFieldValue(existing?.body ?: "")) }
+    // THE FIX (v1.26.3): the field holds PLAIN text only — no hidden <b>…</b>
+    // markers — and the styles live in this parallel range list. The field
+    // paints them through an identity-mapped VisualTransformation, so every
+    // IME interaction (autocorrect, composing, backspace, selection) works
+    // natively. Tags exist only at save time (buildRichRaw). The previous
+    // hidden-tag design broke exactly where the user kept reporting: typed
+    // characters were swallowed, autocorrect mangled styled words, the field
+    // froze after a styled run.
+    var bodyField by remember(target) { mutableStateOf(TextFieldValue(seed?.plain ?: "")) }
+    var bodySpans by remember(target) { mutableStateOf(seed?.spans ?: emptyList<RichNoteSpan>()) }
     val bodyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var savedId by remember(target) { mutableStateOf(target.noteId) }
     var createdTs by remember(target) { mutableStateOf(existing?.createdAt ?: 0L) }
     // typing-mode styles: a chip tapped while the caret has NO selection arms
     // the style for the NEXT typed characters (the reference editor lights the
-    // chip while bold text is being typed). Without this, tapping a chip with
-    // an empty caret inserted an empty <x></x> pair that the IME could never
-    // type into (every keystroke landed OUTSIDE the pair) — "the notes
-    // options are not working".
+    // chip while bold text is being typed)
     var pendingStyles by remember(target) { mutableStateOf(emptySet<RichStyle>()) }
-    // raw offset of the armed run's open tags ('<') inside bodyField.text, or
-    // null while nothing typed since arming. The armed pair is written ONCE
-    // around the first typed run and every later keystroke lands INSIDE it
-    // through the OffsetMapping, so it simply extends the styled run instead
-    // of stacking a fresh nested pair per character.
-    var armedOpen by remember(target) { mutableStateOf<Int?>(null) }
+    // styles the user explicitly switched OFF at the caret — typing there must
+    // NOT inherit them from the surrounding run (tapping the lit B chip stops
+    // bold). Cleared whenever the caret moves, like every mainstream editor.
+    var suppressedStyles by remember(target) { mutableStateOf(emptySet<RichStyle>()) }
+
+    // the WYSIWYG paint: same length, identity mapping — rebuilt only when the
+    // style ranges change, never during typing
+    val richPaint = remember(bodySpans) { richRenderTransformation(bodySpans) }
 
     fun save(): String {
         val now = epochMillis()
@@ -997,7 +960,9 @@ private fun NoteEditorView(
             MyNote(
                 id = id,
                 title = title.trim().ifBlank { "Untitled note" },
-                body = bodyField.text,
+                // plain field text + parallel style ranges → the stored tag
+                // format, written ONCE here (well-formed by construction)
+                body = buildRichRaw(bodyField.text, bodySpans),
                 createdAt = created,
                 updatedAt = now,
                 parentId = parentId,
@@ -1008,103 +973,6 @@ private fun NoteEditorView(
         focusManager.clearFocus()
         onSaved()
         return id
-    }
-
-    /* WELL-FORMEDNESS GUARD — the "notes text is not working properly" fix.
-     * The body stores tiny rich tags (<b> <i> <u> <s> <sup> <sub>) hidden by
-     * the WYSIWYG transformation. An edit landing INSIDE a tag (caret tapped
-     * on a hidden region, backspace eating one tag half, typing through a
-     * tag) used to corrupt the pair — the raw tag text then leaked into the
-     * note. Every incoming edit is now validated: edits that would leave an
-     * unbalanced/partial tag are rejected (previous text kept, caret snapped
-     * to the nearest safe boundary), so the note text can never break.
-     *
-     * The old guard was itself broken: after checking that a close tag has an
-     * open tag somewhere before it, it demanded ANOTHER close tag AFTER it —
-     * so any text ending in "</b>" (every normally styled note!) was judged
-     * corrupt and the edit was rejected. With a styled run present, the very
-     * next keystroke was swallowed and the field froze — "the notes options
-     * are not working while creating notes". The stack check below is the
-     * correct well-formedness rule: every open is closed in order, nothing
-     * dangles. */
-    fun protectedRanges(raw: String): List<IntRange> {
-        val out = mutableListOf<IntRange>()
-        var i = 0
-        while (i < raw.length) {
-            val close = raw.indexOf('>', i)
-            if (raw[i] == '<' && close > i && close - i <= 6) {
-                val inner = raw.substring(i + 1, close)
-                val name = inner.removePrefix("/")
-                val known = RichStyle.entries.any { it.tag == name }
-                if (known) {
-                    out += i..close
-                    i = close + 1
-                    continue
-                }
-            }
-            i++
-        }
-        return out
-    }
-
-    fun tagsBalanced(raw: String): Boolean {
-        val ranges = protectedRanges(raw)
-        // strict well-formedness: opens close in order, no dangling tag
-        val stack = ArrayDeque<String>()
-        for (r in ranges) {
-            val inner = raw.substring(r.first + 1, r.last)
-            if (inner.startsWith("/")) {
-                val name = inner.substring(1)
-                if (stack.isEmpty() || stack.last() != name) return false
-                stack.removeLast()
-            } else {
-                stack.addLast(inner)
-            }
-        }
-        return stack.isEmpty()
-    }
-
-    fun snapOutOfTags(raw: String, offset: Int): Int {
-        val rs = protectedRanges(raw)
-        var o = offset.coerceIn(0, raw.length)
-        for (r in rs) {
-            if (o in r) {
-                o = if (o - r.first <= r.last - o + 1) r.first else r.last + 1
-            }
-        }
-        return o
-    }
-
-    /* Removes every EMPTY pair ("<b></b>") from the raw body — they render
-     * nothing and carry no information, but the safe-backspace path can leave
-     * them behind, and stale ones from older builds make the raw text drift.
-     * [caret] rides along so the visual caret position never moves: raw
-     * offsets after a removal shift left, offsets inside a removed pair snap
-     * to the pair's start (same visual spot — the pair hid no characters). */
-    fun stripEmptyPairs(raw: String, caret: Int): Pair<String, Int> {
-        var t = raw
-        var c = caret
-        var changed = true
-        while (changed) {
-            changed = false
-            for (r in protectedRanges(t)) {
-                val inner = t.substring(r.first + 1, r.last)
-                if (!inner.startsWith("/")) {
-                    val closeTag = "</$inner>"
-                    val end = r.last + 1 + closeTag.length
-                    if (t.startsWith(closeTag, r.last + 1)) {
-                        when {
-                            c >= end -> c -= end - r.first
-                            c > r.first -> c = r.first
-                        }
-                        t = t.removeRange(r.first, end)
-                        changed = true
-                        break
-                    }
-                }
-            }
-        }
-        return t to c
     }
 
     Column(
@@ -1241,195 +1109,120 @@ private fun NoteEditorView(
                     .background(scColors().card),
             ) {
                 if (!target.readOnly) {
+                    val sel = bodyField.selection
                     RichFormatBar(
-                        active = richActiveStyles(bodyField.text, bodyField.selection.min, bodyField.selection.max) + pendingStyles,
+                        active = richActiveStyles(
+                            bodySpans,
+                            sel.min, sel.max,
+                            pendingStyles, suppressedStyles,
+                        ),
                         onClear = {
                             // the reference's momentary clear-format chip: strip
-                            // EVERY rich tag around the selection and disarm
+                            // EVERY style around the selection and disarm
                             // typing mode (never latches)
                             pendingStyles = emptySet()
-                            armedOpen = null
-                            val raw = bodyField.text
-                            val r = clearRichTags(
-                                raw,
-                                snapOutOfTags(raw, bodyField.selection.min),
-                                snapOutOfTags(raw, bodyField.selection.max),
-                            )
-                            bodyField = TextFieldValue(r.first, TextRange(r.second, r.third))
+                            val a = minOf(sel.min, sel.max)
+                            val b = maxOf(sel.min, sel.max)
+                            if (a != b) {
+                                bodySpans = clearRichSpans(bodySpans, a, b)
+                            } else {
+                                // collapsed caret: nothing the next typed
+                                // characters could inherit stays on
+                                suppressedStyles =
+                                    if (a > 0) richStylesAt(bodySpans, a - 1) else emptySet()
+                            }
                             bodyFocus.requestFocus()
                         },
                         onToggle = { st ->
-                            val selStart = snapOutOfTags(bodyField.text, bodyField.selection.min)
-                            val selEnd = snapOutOfTags(bodyField.text, bodyField.selection.max)
-                        if (selStart != selEnd) {
-                            // a real selection: wrap/unwrap it right away and
-                            // end typing mode
-                            pendingStyles = emptySet()
-                            armedOpen = null
-                            val r = toggleRichTag(
-                                bodyField.text,
-                                minOf(selStart, selEnd),
-                                maxOf(selStart, selEnd),
-                                st,
-                            )
-                            bodyField = TextFieldValue(r.first, TextRange(r.second, r.third))
-                        } else {
-                            // collapsed caret: arm/disarm the style for the
-                            // characters typed NEXT (chip lights while the
-                            // style is armed — reference behavior). Tapping a
-                            // chip with an empty caret used to insert an empty
-                            // <x></x> pair the IME could never type into.
-                            pendingStyles = if (st in pendingStyles) pendingStyles - st else pendingStyles + st
-                            // re-arm: the next typed run becomes the new armed pair
-                            armedOpen = null
-                        }
-                        bodyFocus.requestFocus()
-                    },
-                )
+                            val a = minOf(sel.min, sel.max)
+                            val b = maxOf(sel.min, sel.max)
+                            if (a != b) {
+                                // a real selection: apply/remove the style over
+                                // it right away and end typing mode
+                                pendingStyles = emptySet()
+                                suppressedStyles = emptySet()
+                                bodySpans = if (st in richStylesOver(bodySpans, a, b)) {
+                                    removeRichStyle(bodySpans, st, a, b)
+                                } else {
+                                    addRichStyle(bodySpans, st, a, b)
+                                }
+                            } else {
+                                // collapsed caret: typing mode — the chip lights
+                                // while the style is armed (reference behavior).
+                                // Tapping a lit chip stops the surrounding style
+                                // from being inherited by the next characters.
+                                when {
+                                    st in pendingStyles -> {
+                                        pendingStyles = pendingStyles - st
+                                        suppressedStyles = suppressedStyles + st
+                                    }
+                                    st in suppressedStyles -> {
+                                        suppressedStyles = suppressedStyles - st
+                                        pendingStyles = pendingStyles + st
+                                    }
+                                    a > 0 && st in richStylesAt(bodySpans, a - 1) -> {
+                                        suppressedStyles = suppressedStyles + st
+                                    }
+                                    else -> pendingStyles = pendingStyles + st
+                                }
+                            }
+                            bodyFocus.requestFocus()
+                        },
+                    )
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = bodyField,
                     onValueChange = { tf ->
-                        val newText = tf.text
-                        val oldText = bodyField.text
-                        val net = newText.length - oldText.length
-                        if (newText == oldText) {
-                            // caret-only change: keep the caret OUT of tags
-                            val s = snapOutOfTags(newText, tf.selection.min)
-                            val e = snapOutOfTags(newText, tf.selection.max)
-                            bodyField = if (s != tf.selection.min || e != tf.selection.max) {
-                                TextFieldValue(newText, TextRange(minOf(s, e), maxOf(s, e)))
-                            } else tf
-                        } else if (tagsBalanced(newText)) {
-                            // text edit — the caret lands at a safe boundary
-                            val s = snapOutOfTags(newText, tf.selection.min)
-                            val e = snapOutOfTags(newText, tf.selection.max)
-                            var text = newText
-                            var sel = TextRange(minOf(s, e), maxOf(s, e))
-
-                            /* typing-mode styles (armed chips). The FIRST run
-                             * typed after arming is wrapped once and the caret
-                             * is left INSIDE the pair — every later keystroke
-                             * then lands inside it through the OffsetMapping
-                             * and simply extends the styled run. The previous
-                             * version re-wrapped a fresh pair around the text
-                             * on EVERY keystroke: the pairs piled up nested,
-                             * the tag-safety guard rejected the third edit and
-                             * the field froze after two characters ("the notes
-                             * options don't work while creating notes"). */
-                            if (pendingStyles.isNotEmpty()) {
-                                val opens = pendingStyles.joinToString("") { "<${it.tag}>" }
-                                val closes = pendingStyles.reversed().joinToString("") { "</${it.tag}>" }
-                                val armed = armedOpen?.let { locateArmedRun(text, it, opens, closes) }
-                                if (armed == null) armedOpen = null
-                                // the region this edit produced, in NEW-text coords
-                                val region = when {
-                                    tf.selection.min != tf.selection.max ->
-                                        tf.selection.min until tf.selection.max // replacement
-                                    net > 0 -> {
-                                        val end = tf.selection.min.coerceIn(0, text.length)
-                                        (end - net).coerceAtLeast(0) until end // pure insertion
-                                    }
-                                    else -> null // deletion — nothing to wrap
-                                }
-                                val a = armed
-                                if (region != null && !region.isEmpty()) {
-                                    when {
-                                        // the characters landed inside the armed
-                                        // pair — they already carry the style
-                                        a != null && region.first >= a.contentStart && region.last <= a.closeStart -> {
-                                            armedOpen = a.openStart
-                                        }
-                                        // insertion glued to the pair's outside
-                                        // edge — move it inside so the style
-                                        // continues instead of leaving an
-                                        // unstyled char beside a twin pair
-                                        a != null && net > 0 && tf.selection.min == tf.selection.max &&
-                                            (region.last == a.openStart || region.first == a.closeEnd) -> {
-                                            val chunk = text.substring(region.first, region.last)
-                                            val without = text.removeRange(region.first, region.last)
-                                            val insertAt: Int
-                                            if (region.last == a.openStart) {
-                                                val openAt = a.openStart - chunk.length
-                                                insertAt = openAt + opens.length
-                                                armedOpen = openAt
-                                            } else {
-                                                insertAt = a.closeStart
-                                                armedOpen = a.openStart
-                                            }
-                                            text = without.substring(0, insertAt) + chunk + without.substring(insertAt)
-                                            val c = insertAt + chunk.length
-                                            sel = TextRange(c, c)
-                                        }
-                                        // a brand-new location: wrap the run once,
-                                        // caret INSIDE the pair (never across a
-                                        // tag — that would split it)
-                                        protectedRanges(text).none { r ->
-                                            region.first <= r.last && r.first < region.last
-                                        } -> {
-                                            text = text.substring(0, region.first) + opens +
-                                                text.substring(region.first, region.last) + closes +
-                                                text.substring(region.last)
-                                            armedOpen = region.first
-                                            val c = region.first + opens.length + (region.last - region.first)
-                                            sel = TextRange(c, c)
-                                        }
-                                        else -> armedOpen = null
-                                    }
-                                } else if (a != null) {
-                                    if (a.contentStart == a.closeStart) {
-                                        // the deletion emptied the armed run —
-                                        // strip the empty pair so the next
-                                        // insertion is wrapped fresh instead of
-                                        // typing into a zero-width pair the
-                                        // OffsetMapping cannot address
-                                        text = text.removeRange(a.openStart, a.closeEnd)
-                                        if (sel.min in a.openStart..a.closeEnd) {
-                                            sel = TextRange(a.openStart, a.openStart)
-                                        }
-                                        armedOpen = null
-                                    } else if (sel.min <= a.openStart) {
-                                        // the deletion sat before the pair — shift it
-                                        armedOpen = (a.openStart + net).coerceAtLeast(0)
-                                    }
-                                }
-                            }
-                            bodyField = TextFieldValue(text, sel)
-                        } else if (net < 0 && tf.selection.min == tf.selection.max) {
-                            /* The IME deletion mapped INTO a tag — a backspace
-                             * that swallows the hidden <b>/</b> markers cannot
-                             * be expressed through the OffsetMapping, the guard
-                             * above rejects it and the field used to go STUCK.
-                             * Simulate a safe backspace instead: remove the
-                             * visually-previous KEPT characters (the plain-text
-                             * length delta is the exact visual intent), hopping
-                             * over tags so they are never eaten. */
-                            var text = oldText
-                            var caret = snapOutOfTags(oldText, bodyField.selection.min)
-                            var n = (richNotePlain(oldText).length - richNotePlain(newText).length).coerceAtLeast(1)
-                            while (n > 0 && caret > 0) {
-                                var d = caret - 1
-                                var hops = 0
-                                while (hops++ < text.length) {
-                                    val hit = protectedRanges(text).firstOrNull { d in it } ?: break
-                                    d = hit.first - 1
-                                }
-                                if (d < 0) break
-                                text = text.removeRange(d, d + 1)
-                                caret = d
-                                n--
-                            }
-                            // drop the pairs the deletion emptied — the caret
-                            // rides along so its visual position never moves
-                            val (stripped, c2) = stripEmptyPairs(text, caret)
-                            bodyField = TextFieldValue(stripped, TextRange(c2, c2))
+                        val oldT = bodyField.text
+                        val newT = tf.text
+                        if (newT == oldT) {
+                            // selection-only change — keep the armed typing
+                            // mode. (Clearing it here would let a focus-driven
+                            // selection re-fire on iOS disarm a chip the user
+                            // JUST tapped — the armed style stays sticky until
+                            // the chip is toggled again, exactly like the
+                            // reference editor's bold mode.)
+                            bodyField = tf
                         } else {
-                            // the edit would corrupt a tag — reject it
-                            bodyField = TextFieldValue(oldText, bodyField.selection)
+                            // locate the changed region by common prefix/suffix
+                            // — exact for plain typing, autocorrect commits,
+                            // composing replacements AND deletions. There are no
+                            // hidden markers to dodge, so nothing can be
+                            // "rejected" or mangled: every edit is applied as
+                            // the IME produced it.
+                            var p = 0
+                            val minLen = minOf(oldT.length, newT.length)
+                            while (p < minLen && oldT[p] == newT[p]) p++
+                            var s = 0
+                            while (s < minLen - p && oldT[oldT.length - 1 - s] == newT[newT.length - 1 - s]) s++
+                            val oldEnd = oldT.length - s
+                            val newEnd = newT.length - s
+                            // map the style ranges through the replacement —
+                            // spans reaching across the insertion point extend
+                            // over the typed characters automatically (typing
+                            // inside a run or at its end continues the style)
+                            var spans = adjustRichSpans(bodySpans, p, oldEnd, newEnd)
+                            if (newEnd > p) {
+                                // styles the user switched OFF at the caret
+                                // cancel that automatic continuation over the
+                                // freshly typed characters (tap the lit B chip
+                                // → the next characters are NOT bold)
+                                suppressedStyles.forEach { st ->
+                                    spans = removeRichStyle(spans, st, p, newEnd)
+                                }
+                                // armed chips force their style onto the typed
+                                // characters (tap B at an unstyled caret → the
+                                // next characters ARE bold)
+                                pendingStyles.forEach { st ->
+                                    spans = addRichStyle(spans, st, p, newEnd)
+                                }
+                            }
+                            bodySpans = spans
+                            bodyField = tf
                         }
                     },
                     readOnly = target.readOnly,
-                    visualTransformation = richNoteTransformation,
+                    visualTransformation = richPaint,
                     textStyle = androidx.compose.ui.text.TextStyle(
                         fontFamily = ScBody, fontSize = 17.sp,
                         lineHeight = 26.sp, color = scColors().foreground,

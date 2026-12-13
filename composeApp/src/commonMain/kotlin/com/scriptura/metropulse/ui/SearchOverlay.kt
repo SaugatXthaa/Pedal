@@ -208,14 +208,21 @@ fun SearchOverlay(
 private fun searchCachedVerses(store: ScripturaStore, q: String): List<VerseHit> {
     val out = mutableListOf<VerseHit>()
     val lower = q.lowercase()
+    // the reader caches chapters as "bible2_<trans>_<book>_<ch>.json" (the
+    // v1.21+ format that carries pericope topics) — the old scan looked for
+    // the PREHISTORIC "bible_BSB_*"/"bible_KJV_*" names only, so a fresh
+    // install searched zero files and verse search came up always empty.
+    // Scan the CURRENT format, the user's last-used translation first.
+    val trans = store.getString("bible_trans")?.takeIf { it.isNotBlank() } ?: "BSB"
+    val transIds = listOf(trans) + listOf("BSB", "KJV", "NPNCB").filter { it != trans }
     // search the reader position and every book the user has progress in first
     val preferred = BIBLE_ALL_BOOKS.filter { store.readCount(it.id) > 0 }
     val books = preferred + BIBLE_ALL_BOOKS.filter { b -> preferred.none { it.id == b.id } }
     for (b in books) {
         for (c in 1..b.chapters) {
-            val json = com.scriptura.metropulse.core.cacheReadFile("bible_BSB_${b.id}_$c.json")
-                ?: com.scriptura.metropulse.core.cacheReadFile("bible_KJV_${b.id}_$c.json")
-                ?: continue
+            val json = transIds.firstNotNullOfOrNull { t ->
+                com.scriptura.metropulse.core.cacheReadFile("bible2_${t}_${b.id}_$c.json")
+            } ?: continue
             val node = parseJson(json) ?: continue
             val items = node.asArrItems() ?: continue
             for (vNode in items) {

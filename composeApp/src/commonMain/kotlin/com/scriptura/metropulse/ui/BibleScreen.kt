@@ -175,10 +175,19 @@ fun BibleScreen(
         val b = book ?: return@LaunchedEffect
         loading = true
         val t = transId
-        val got = BibleRepo.chapter(b.id, chapter, t)
+        // PERF: chapter loads read assets/disk and parse multi-MB JSON (the
+        // first open of a translation parses its WHOLE bundled pack) — run on
+        // the background dispatcher so the reader never freezes a frame
+        val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            BibleRepo.chapter(b.id, chapter, t)
+        }
         verses = got
         if (got.isNotEmpty()) store.markChapterRead(b.id, chapter)
-        if (sideBySide) verses2 = BibleRepo.chapter(b.id, chapter, trans2Id) else verses2 = emptyList()
+        if (sideBySide) {
+            verses2 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                BibleRepo.chapter(b.id, chapter, trans2Id)
+            }
+        } else verses2 = emptyList()
         loading = false
         // a restored "v. N" only survives while the new chapter actually has it
         if (focusVerse > got.size) focusVerse = 0
@@ -197,7 +206,11 @@ fun BibleScreen(
     // cross references load independently of the chapter text — never block the reader
     LaunchedEffect(book?.id, chapter) {
         val b = book
-        refsByVerse = if (b != null) CrossRefRepo.forChapter(b.id, chapter) else emptyMap()
+        // same dispatcher discipline as the chapter load above (and it can run
+        // CONCURRENTLY with it — see the pack snapshot note in BibleRepo)
+        refsByVerse = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            b?.let { CrossRefRepo.forChapter(it.id, chapter) } ?: emptyMap()
+        }
     }
 
     Column(Modifier.fillMaxSize().background(scColors().background)) {

@@ -26,6 +26,21 @@ class ScripturaStore(private val kv: SettingsStore) {
             ?.split(",")
             ?.any { it.toIntOrNull() == chapter } ?: false
 
+    /** ALL per-book read-chapter sets in ONE pass — the Home reading-progress
+     *  section used to scan every book AND every chapter on every recomposition
+     *  (~1,189 individual [isChapterRead] KV hits + string splits on the UI
+     *  thread); reading each book's CSV once and scanning the parsed sets in
+     *  memory afterwards is two orders of magnitude cheaper and removes the
+     *  Home-tab jank. */
+    fun readProgress(): Map<String, Set<Int>> = buildMap {
+        for (b in BIBLE_ALL_BOOKS) {
+            val set = kv.getString("b_${b.id}")
+                ?.split(",")?.filter { it.isNotBlank() }?.mapNotNull { it.toIntOrNull() }?.toSet()
+                ?: emptySet()
+            put(b.id, set)
+        }
+    }
+
     fun readCount(bookId: String): Int =
         kv.getString("b_$bookId")
             ?.split(",")

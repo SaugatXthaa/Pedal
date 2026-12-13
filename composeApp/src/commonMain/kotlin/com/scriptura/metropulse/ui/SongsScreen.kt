@@ -96,7 +96,11 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         loading = true
         error = null
         try {
-            val all = SongsRepo.songIndex()
+            // PERF: the index read parses multi-MB JSON (disk cache first) —
+            // keep it off the UI thread so the tab never freezes a frame
+            val all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                SongsRepo.songIndex()
+            }
             // the web app shows exactly the remote songbook; the 5 built-in
             // seeds only back the offline start. When the songbook could not
             // be reached at all, show the error state instead of 5 orphan
@@ -119,8 +123,10 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         loading = true
         error = null
         try {
-            SongsRepo.hardRefresh()
-            val all = SongsRepo.songIndex()
+            val all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                SongsRepo.hardRefresh()
+                SongsRepo.songIndex()
+            }
             songs = if (SongsRepo.isRemoteAvailable) {
                 all.filter { !it.id.startsWith("s") || it.id.length != 2 }
             } else {

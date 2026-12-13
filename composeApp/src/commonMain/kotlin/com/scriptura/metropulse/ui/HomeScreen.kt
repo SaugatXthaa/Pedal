@@ -86,21 +86,32 @@ private fun ReadingProgressSection(
     nepaliNames: Boolean,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    // Recompute on each entry so marking chapters read reflects instantly.
+    // Recompute on each ENTRY so marking chapters read reflects instantly.
+    // PERF: the old code ran ~1,189 store.isChapterRead KV hits + string
+    // splits on the UI thread on EVERY recomposition (the next-chapter scan
+    // alone walks all 66 books × up to 150 chapters). One readProgress()
+    // snapshot per entry + in-memory set math removes that jank; remember
+    // without keys re-runs exactly when this section enters composition
+    // (Home tab re-opened), which is when progress can have changed.
+    val progress = remember { store.readProgress() }
     val total = BIBLE_ALL_BOOKS.sumOf { it.chapters }
-    val read = BIBLE_ALL_BOOKS.sumOf { store.readCount(it.id) }
+    val read = BIBLE_ALL_BOOKS.sumOf { progress[it.id]?.size ?: 0 }
     val pct = if (total == 0) 0 else (read * 100 + total / 2) / total
 
     var nextBook: BibleBook? = null
     var nextChapter = 0
     for (b in BIBLE_ALL_BOOKS) {
+        val set = progress[b.id] ?: emptySet()
         var found = false
         for (c in 1..b.chapters) {
-            if (!store.isChapterRead(b.id, c)) { nextBook = b; nextChapter = c; found = true; break }
+            if (c !in set) { nextBook = b; nextChapter = c; found = true; break }
         }
         if (found) break
     }
-    val inProgress = BIBLE_ALL_BOOKS.filter { val r = store.readCount(it.id); r > 0 && r < it.chapters }
+    val inProgress = BIBLE_ALL_BOOKS.filter {
+        val r = progress[it.id]?.size ?: 0
+        r > 0 && r < it.chapters
+    }
 
     Column {
         Row(
@@ -151,7 +162,7 @@ private fun ReadingProgressSection(
             Spacer(Modifier.height(8.dp))
             val shown = if (expanded) inProgress else inProgress.take(3)
             shown.forEach { b ->
-                val r = store.readCount(b.id)
+                val r = progress[b.id]?.size ?: 0
                 val p = r * 100 / b.chapters
                 Row(
                     Modifier
@@ -262,7 +273,10 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
         QuickTile("chords", "Chords Library", Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
         QuickTile("metronome", "Metronome", Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
     )
-    val bookmarkCount = store.bookmarks().size
+    // PERF: one parsed bookmarks snapshot per entry — the old code parsed the
+    // whole bookmark list TWICE per recomposition (tile count + notes badge)
+    val bookmarkCount = remember { store.bookmarks().size }
+    val notesCount = remember { store.bookmarks().count { it.note.isNotBlank() } }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScChartIcon(Modifier.size(16.dp), scColors().accent)
@@ -275,7 +289,7 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
                 rowTiles.forEach { t ->
                     val badge = when (t.id) {
                         "favorites" -> bookmarkCount
-                        "notes" -> store.bookmarks().count { it.note.isNotBlank() }
+                        "notes" -> notesCount
                         else -> 0
                     }
                     Row(

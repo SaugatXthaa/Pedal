@@ -1,12 +1,23 @@
 package com.scriptura.metropulse.core
 
 /* Rich-note text — the same B / I / U / S̶ / x² / x₂ formatting options the
- * reference notes app shows above the note field. The note body is stored as
- * plain text with six tiny tags (<b> <i> <u> <s> <sup> <sub>); the renderer
- * turns them into Compose SpanStyles and the editor displays them WYSIWYG
- * through a VisualTransformation that hides the tags (selection offsets map
- * 1:1 through the supplied OffsetMap). Only our own writer produces these
- * tags, so the tiny scanner below is always sufficient. */
+ * reference notes app shows above the note field.
+ *
+ * ARCHITECTURE (v1.26.3 — the fix for "notes options still not working"):
+ * the editor field holds PLAIN text only and the styles live in a parallel
+ * list of (start, end, style) ranges over that plain text. The field renders
+ * them through a VisualTransformation that changes NO character (identity
+ * OffsetMapping), so the IME sees exactly the characters the user sees —
+ * autocorrect commits, composing regions, backspace, selection handles and
+ * predictive text all work natively. The previous design hid <b>…</b> markers
+ * INSIDE the field text with a length-changing transformation; every IME edit
+ * then had to be mapped back through guessed offset tables and a corruption
+ * guard that rejected edits — measured failures: an autocorrect commit
+ * ("helo" → "hello") inside a styled run produced "hel", double-space
+ * → period mangled the word, keystrokes were swallowed. Tags are written ONCE
+ * at save time (buildRichRaw) and parsed ONCE at open time (parseRichNote);
+ * the stored format (<b> <i> <u> <s> <sup> <sub>) is unchanged, so notes
+ * saved by older builds still load. */
 
 data class RichNoteSpan(val start: Int, val end: Int, val style: RichStyle)
 
@@ -14,19 +25,22 @@ enum class RichStyle(val tag: String) {
     BOLD("b"), ITALIC("i"), UNDERLINE("u"), STRIKE("s"), SUP("sup"), SUB("sub");
     companion object {
         val byTag: Map<String, RichStyle> = entries.associateBy { it.tag }
-        const val OPEN_PREFIX = "<"
     }
 }
 
 data class RichNoteParse(
     val plain: String,
     val spans: List<RichNoteSpan>,
-    /** monotonic mapping original(raw) offset → visual(plain) offset */
-    val offsetMap: List<Pair<Int, Int>>,
 )
 
 private val TAGS = RichStyle.entries
 private const val TAG_MAX = 5 // len("<sup>")
+
+/** A literal "<" the user typed is escaped to this sentinel when saved, so it
+ *  can never be mistaken for one of our markup tags after a reload (control
+ *  characters cannot be typed on a normal keyboard, so no stored note can
+ *  already contain it). */
+private const val LT_ESC = '\u0001'
 
 private fun tagAt(raw: String, i: Int): Pair<RichStyle, Boolean>? {
     if (i >= raw.length || raw[i] != '<') return null
@@ -41,11 +55,10 @@ private fun tagAt(raw: String, i: Int): Pair<RichStyle, Boolean>? {
     return st to true
 }
 
-/** Parses a stored rich-note body. Never throws — malformed tags render as
- *  literal text. */
+/** Parses a stored rich-note body into plain text + styled ranges. Never
+ *  throws — malformed tags render as literal text, escaped "<" restores. */
 fun parseRichNote(raw: String): RichNoteParse {
     val plain = StringBuilder(raw.length)
-    val offsets = ArrayList<Pair<Int, Int>>(raw.length + 1)
     val spans = ArrayList<RichNoteSpan>(4)
     val stack = ArrayDeque<RichStyle>()
     var runStart = 0
@@ -61,6 +74,12 @@ fun parseRichNote(raw: String): RichNoteParse {
 
     var i = 0
     while (i < raw.length) {
+        if (raw[i] == LT_ESC) {
+            // escaped literal "<" from the user's own typing
+            plain.append('<')
+            i++
+            continue
+        }
         val tag = tagAt(raw, i)
         if (tag != null) {
             flushRun(plain.length)
@@ -76,14 +95,13 @@ fun parseRichNote(raw: String): RichNoteParse {
             i += if (open) st.tag.length + 2 else st.tag.length + 3
         } else {
             plain.append(raw[i])
-            offsets.add(i to plain.length - 1)
             i++
         }
     }
     flushRun(plain.length)
-    offsets.add(raw.length to plain.length)
 
-    // merge adjacent spans of the same style (runs split by inner tag flips)
+    // merge adjacent/overlapping spans of the same style (runs split by inner
+    // tag flips normalize into one range per style)
     val merged = ArrayList<RichNoteSpan>(spans.size)
     val byStyle = RichStyle.entries.associateWith { mutableListOf<RichNoteSpan>() }
     spans.forEach { byStyle[it.style]?.add(it) }
@@ -101,101 +119,123 @@ fun parseRichNote(raw: String): RichNoteParse {
         }
         cur?.let { merged.add(it) }
     }
-    return RichNoteParse(plain.toString(), merged, offsets)
+    return RichNoteParse(plain.toString(), merged.filter { it.end > it.start })
 }
 
 /** The plain text of a rich-note body (card snippets, search). */
 fun richNotePlain(raw: String): String = parseRichNote(raw).plain
 
-/** Wraps (or unwraps) [raw]'s selection range with [style]'s tag, returning
- *  the new text and the new selection (covering the wrapped content). */
-fun toggleRichTag(raw: String, selStart: Int, selEnd: Int, style: RichStyle): Triple<String, Int, Int> {
-    val open = "<${style.tag}>"
-    val close = "</${style.tag}>"
-    val s = selStart.coerceIn(0, raw.length)
-    val e = selEnd.coerceIn(s, raw.length)
-
-    if (s == e) {
-        // no selection: insert an empty pair and put the caret inside so the
-        // next typed characters carry the style on render
-        val text = raw.substring(0, s) + open + close + raw.substring(e)
-        return Triple(text, s + open.length, s + open.length)
+/** Serializes plain text + styled ranges back to the stored tag format — the
+ *  exact inverse of [parseRichNote]. Tags are emitted as a stack (opens in
+ *  [RichStyle] order at run starts, closes in reverse at run ends), so the
+ *  output is always well-formed by construction. A literal "<" typed by the
+ *  user that would parse as one of our tags is escaped, making the round trip
+ *  save → load lossless for ANY typed text. */
+fun buildRichRaw(plain: String, spans: List<RichNoteSpan>): String {
+    if (plain.isEmpty()) return ""
+    val sb = StringBuilder(plain.length + 16)
+    val open = ArrayDeque<RichStyle>()
+    for (i in plain.indices) {
+        val active = TAGS.filter { st -> spans.any { it.style == st && it.start <= i && it.end > i } }
+        while (open.isNotEmpty() && open.last() !in active) {
+            sb.append("</").append(open.last().tag).append('>')
+            open.removeLast()
+        }
+        for (st in TAGS) if (st in active && st !in open) {
+            sb.append('<').append(st.tag).append('>')
+            open.addLast(st)
+        }
+        val c = plain[i]
+        sb.append(if (c == '<' && tagAt(plain, i) != null) LT_ESC else c)
     }
-    // unwrap when the selection is exactly a single open/close pair
-    val isWrapped =
-        raw.regionMatches(s - open.length, open, 0, open.length) &&
-            raw.regionMatches(e, close, 0, close.length)
-    return if (isWrapped) {
-        val text = raw.substring(0, s - open.length) + raw.substring(s, e) + raw.substring(e + close.length)
-        Triple(text, s - open.length, e - open.length)
-    } else {
-        val text = raw.substring(0, s) + open + raw.substring(s, e) + close + raw.substring(e)
-        Triple(text, s + open.length, e + open.length)
+    while (open.isNotEmpty()) {
+        sb.append("</").append(open.last().tag).append('>')
+        open.removeLast()
+    }
+    return sb.toString()
+}
+
+/* ── span-set operations (the editor's style engine, plain coordinates) ── */
+
+/** Maps every span through a replacement of [at, oldEnd) → [at, newEnd):
+ *  insertions extend spans that reach across the insertion point (typing
+ *  inside a run or at its END continues the style — the left-character rule),
+ *  while a span STARTING exactly at the insertion point shifts right so the
+ *  typed characters stay unstyled (typing at a run's START does not grab it).
+ *  Deletions clamp to [at] and empty spans are dropped. Pure list math — no
+ *  hidden markers. */
+fun adjustRichSpans(spans: List<RichNoteSpan>, at: Int, oldEnd: Int, newEnd: Int): List<RichNoteSpan> {
+    val delta = newEnd - oldEnd
+    fun map(o: Int): Int = when {
+        o < at -> o
+        o >= oldEnd -> o + delta
+        else -> at
+    }
+    return spans.mapNotNull { s ->
+        val a = map(s.start)
+        val b = map(s.end)
+        if (b > a) RichNoteSpan(a, b, s.style) else null
     }
 }
 
-/** Strips EVERY rich tag overlapping the raw range [selStart, selEnd] — the
- *  "clear formatting" button (the reference editor's momentary T̶ chip). A
- *  pair overlaps when either of its markers sits within one longest-marker
- *  length of the selection (its open tag can start up to len("<sup>") before
- *  the caret and its close tag can end up to len("</sup>") after it). Caret
- *  positions are snapped OUT of markers already, so every doomed marker is
- *  either entirely before the selection (shift both edges), entirely after
- *  it (untouched), or its span covers an edge (pull that edge to the
- *  marker's start — the same visual position, since markers are hidden).
- *  Returns the cleaned text and the adjusted selection. */
-fun clearRichTags(raw: String, selStart: Int, selEnd: Int): Triple<String, Int, Int> {
-    val s = selStart.coerceIn(0, raw.length)
-    val e = selEnd.coerceIn(s, raw.length)
-    val ns0 = minOf(s, e)
-    val ne0 = maxOf(s, e)
+/** Styles covering the character at [offset] (pass caret-1 for "the style the
+ *  caret continues"). */
+fun richStylesAt(spans: List<RichNoteSpan>, offset: Int): Set<RichStyle> =
+    if (offset < 0) emptySet()
+    else spans.filter { it.start <= offset && offset < it.end }.map { it.style }.toSet()
 
-    // longest possible marker: "</sup>" = 6 chars
-    val MAX_MARKER = 6
-    val windowStart = (ns0 - MAX_MARKER).coerceAtLeast(0)
-    val windowEnd = (ne0 + MAX_MARKER).coerceAtMost(raw.length)
+/** Styles covering the WHOLE range [start, end) (selection chip state). */
+fun richStylesOver(spans: List<RichNoteSpan>, start: Int, end: Int): Set<RichStyle> =
+    if (end <= start) emptySet()
+    else spans.filter { it.start <= start && it.end >= end }.map { it.style }.toSet()
 
-    // collect marker spans, right→left so removals keep earlier indices valid
-    data class Marker(val start: Int, val end: Int)
-    val doomed = ArrayList<Marker>()
-    var i = windowStart
-    while (i < windowEnd && i < raw.length) {
-        val t = tagAt(raw, i)
-        if (t != null) {
-            val (st, open) = t
-            val len = if (open) st.tag.length + 2 else st.tag.length + 3
-            val end = i + len
-            if (end > windowStart) doomed.add(Marker(i, end))
-            i = end
+/** Adds [style] over [start, end), absorbing any overlapping span of the same
+ *  style into one range. Overlaps with other styles stack (B+U together). */
+fun addRichStyle(spans: List<RichNoteSpan>, style: RichStyle, start: Int, end: Int): List<RichNoteSpan> {
+    if (end <= start) return spans
+    var a = start
+    var b = end
+    val out = mutableListOf<RichNoteSpan>()
+    for (s in spans) {
+        if (s.style == style && s.start <= b && s.end >= a) {
+            a = minOf(a, s.start)
+            b = maxOf(b, s.end)
         } else {
-            i++
+            out.add(s)
         }
     }
-    if (doomed.isEmpty()) return Triple(raw, ns0, ne0)
+    out.add(RichNoteSpan(a, b, style))
+    return out.sortedBy { it.start }
+}
 
-    var text = raw
-    var ns = ns0
-    var ne = ne0
-    for (m in doomed.sortedByDescending { it.start }) {
-        if (m.end > text.length) continue
-        text = text.removeRange(m.start, m.end)
-        val len = m.end - m.start
-        if (m.end <= ns) {
-            // marker entirely before the selection — shift both edges left
-            ns -= len
-            ne -= len
-        } else if (m.start >= ne) {
-            // marker entirely after the selection — edges untouched
-        } else {
-            // marker overlaps the range — pull any edge inside it to its start
-            if (ns in m.start..m.end) ns = m.start
-            if (ne in m.start..m.end) ne = m.start
-            if (ns > ne) ns = ne
+/** Removes [style] from [start, end), splitting spans that straddle. */
+fun removeRichStyle(spans: List<RichNoteSpan>, style: RichStyle, start: Int, end: Int): List<RichNoteSpan> {
+    if (end <= start) return spans
+    val out = mutableListOf<RichNoteSpan>()
+    for (s in spans) {
+        if (s.style != style || s.end <= start || s.start >= end) {
+            out.add(s)
+            continue
         }
+        if (s.start < start) out.add(RichNoteSpan(s.start, start, s.style))
+        if (s.end > end) out.add(RichNoteSpan(end, s.end, s.style))
     }
-    ns = ns.coerceIn(0, text.length)
-    ne = ne.coerceIn(ns, text.length)
-    return Triple(text, ns, ne)
+    return out
+}
+
+/** Removes EVERY style overlapping [start, end) — the clear-format chip. */
+fun clearRichSpans(spans: List<RichNoteSpan>, start: Int, end: Int): List<RichNoteSpan> {
+    if (end <= start) return spans
+    val out = mutableListOf<RichNoteSpan>()
+    for (s in spans) {
+        if (s.end <= start || s.start >= end) {
+            out.add(s)
+            continue
+        }
+        if (s.start < start) out.add(RichNoteSpan(s.start, start, s.style))
+        if (s.end > end) out.add(RichNoteSpan(end, s.end, s.style))
+    }
+    return out
 }
 
 /* ── local day + date + time (reference: "Thursday, December 10, 2026 05:12 PM") ── */
