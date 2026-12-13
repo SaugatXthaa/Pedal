@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.core.BIBLE_NEW_TESTAMENT
 import com.scriptura.metropulse.core.BIBLE_OLD_TESTAMENT
 import com.scriptura.metropulse.core.BibleBook
@@ -248,7 +249,7 @@ private fun SidebarContent(
                 Text(
                     label.uppercase(),
                     fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.2.sp, color = scColors().mutedFg,
+                    letterSpacing = 1.2.sp.trackedFor(label), color = scColors().mutedFg,
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(scColors().muted.copy(alpha = 0.4f))

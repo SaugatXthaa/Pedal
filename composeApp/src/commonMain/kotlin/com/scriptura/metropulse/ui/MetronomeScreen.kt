@@ -73,6 +73,7 @@ import com.scriptura.metropulse.core.TS_BEATS
 import com.scriptura.metropulse.core.TS_LIST
 import com.scriptura.metropulse.core.metroPalette
 import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.ui.scColors
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
@@ -231,7 +232,8 @@ fun MetronomeScreen(
                     )
                     StepButton("+", palette) { setBpm(st.bpm + 1) }
                 }
-                Text(ne("BPM", "बिपिएम"), style = TextStyle(fontSize = 10.sp, letterSpacing = 5.sp, color = palette.dim))
+                Text(
+                    ne("BPM", "बिपिएम"), style = TextStyle(fontSize = 10.sp, letterSpacing = 5.sp.trackedFor(ne("BPM", "बिपिएम")), color = palette.dim))
             }
             // dial
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -651,7 +653,7 @@ private fun SigSheet(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(ne("ACCENT FIRST BEAT", "पहिलो बिट जोड"), modifier = Modifier.weight(1f), style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim))
+                Text(ne("ACCENT FIRST BEAT", "पहिलो बिट जोड"), modifier = Modifier.weight(1f), style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp.trackedFor(ne("ACCENT FIRST BEAT", "पहिलो बिट जोड")), color = palette.dim))
                 ToggleSwitch(st.accent, palette.acc, palette.faint) { onUpdate(st.copy(accent = !st.accent)) }
             }
         }
@@ -777,7 +779,7 @@ private fun ModifySoundScreen(
                 BackArrowIcon(Modifier.size(20.dp), palette.dim)
             }
             Spacer(Modifier.weight(1f))
-            Text(ne("MODIFY SOUND", "आवाज समायोजन"), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp, color = palette.dim))
+            Text(ne("MODIFY SOUND", "आवाज समायोजन"), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp.trackedFor(ne("MODIFY SOUND", "आवाज समायोजन")), color = palette.dim))
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                 HamburgerIcon(Modifier.size(19.dp), palette.dim)
@@ -841,7 +843,7 @@ private fun ModifySoundScreen(
             ) {
                 Text(
                     if (soundSaved) ne("SOUND SAVED", "आवाज सेभ भयो") else ne("SAVE", "सेभ"),
-                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = if (soundSaved) palette.acc else palette.ink),
+                    style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp.trackedFor(if (soundSaved) ne("SOUND SAVED", "आवाज सेभ भयो") else ne("SAVE", "सेभ")), color = if (soundSaved) palette.acc else palette.ink),
                 )
             }
             Box(

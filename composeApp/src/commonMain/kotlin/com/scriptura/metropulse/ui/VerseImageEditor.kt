@@ -500,10 +500,13 @@ fun VerseImageEditor(
                 }
 
                 // ── bottom actions ──────────────────────────────────────
-                // navigationBarsPadding keeps Download/Share ABOVE the system
+                // navigationBarsPadding keeps Share/Download ABOVE the system
                 // nav bar / gesture pill — edge-to-edge Android used to draw
                 // this row BEHIND the nav bar, cutting the buttons in half
-                // (user: "download option not showing / not visible properly")
+                // (user: "download option not showing / not visible properly").
+                // v1.28.0: the places are EXCHANGED — Share (filled) sits on
+                // the LEFT, Download sits on the RIGHT ("move the download to
+                // right side and share to left side").
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -512,28 +515,6 @@ fun VerseImageEditor(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, scColors().border, RoundedCornerShape(12.dp))
-                            .clickable(enabled = !busy) {
-                                busy = true
-                                scope.launch {
-                                    val png = buildPng(cardWidth.value)
-                                    if (png != null) saveImageBytes(png, "verse-${book.id}-$chapter.png")
-                                    busy = false
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            if (busy) "Working…" else "Download",
-                            fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            color = scColors().foreground,
-                        )
-                    }
                     Box(
                         Modifier
                             .weight(1f)
@@ -556,6 +537,28 @@ fun VerseImageEditor(
                             "Share",
                             fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             color = scColors().primaryFg,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, scColors().border, RoundedCornerShape(12.dp))
+                            .clickable(enabled = !busy) {
+                                busy = true
+                                scope.launch {
+                                    val png = buildPng(cardWidth.value)
+                                    if (png != null) saveImageBytes(png, "verse-${book.id}-$chapter.png")
+                                    busy = false
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (busy) "Working…" else "Download",
+                            fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = scColors().foreground,
                         )
                     }
                 }

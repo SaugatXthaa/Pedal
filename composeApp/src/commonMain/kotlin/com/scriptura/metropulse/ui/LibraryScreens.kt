@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -262,7 +266,10 @@ private fun RichFormatBar(active: Set<RichStyle>, onToggle: (RichStyle) -> Unit,
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            // a little more room above (user: "for this above option to show
+            // little more above") and below, so the bar and the body text
+            // both read clearly
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -919,6 +926,7 @@ private fun NoteCardRow(
  * note" footer were removed at the user's request (create AND edit) —
  * deleting happens from the list's Read·Edit·Delete menu, behind a
  * confirmation. Save writes the note and exits immediately. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NoteEditorView(
     store: ScripturaStore,
@@ -953,6 +961,26 @@ private fun NoteEditorView(
     // NOT inherit them from the surrounding run (tapping the lit B chip stops
     // bold). Cleared whenever the caret moves, like every mainstream editor.
     var suppressedStyles by remember(target) { mutableStateOf(emptySet<RichStyle>()) }
+
+    // AUTO-SCROLL WHILE TYPING (user, v1.28.0: "after reaching the end of the
+    // display make it auto scroll when user typing without manually
+    // scrolling"): the editor column is a verticalScroll container, but a
+    // BasicTextField that GROWS never moved it — the caret silently slid
+    // under the keyboard. The field now publishes its layout and requests
+    // the caret line through a BringIntoViewRequester; the scroll container
+    // scrolls the minimum amount needed on every caret move (typing at the
+    // end, tapping mid-document, everything).
+    val caretIntoView = remember { BringIntoViewRequester() }
+    var bodyLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    LaunchedEffect(bodyField.selection.end, bodyField.text.length) {
+        val tl = bodyLayout ?: return@LaunchedEffect
+        if (tl.layoutInput.text.isEmpty()) return@LaunchedEffect
+        val off = bodyField.selection.end.coerceIn(0, tl.layoutInput.text.length)
+        val line = tl.getLineForOffset(off)
+        caretIntoView.bringIntoView(
+            Rect(0f, tl.getLineTop(line).toFloat(), tl.size.width.toFloat(), tl.getLineBottom(line).toFloat()),
+        )
+    }
 
     // the WYSIWYG paint: same length, identity mapping — rebuilt only when the
     // style ranges change, never during typing
@@ -1046,7 +1074,7 @@ private fun NoteEditorView(
             /* "Title" label + the boxed title input — the reference editor */
             Text(
                 "Title",
-                fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 color = scColors().mutedFg,
                 modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
             )
@@ -1093,18 +1121,21 @@ private fun NoteEditorView(
                     noteDateTimeFull(if (createdTs == 0L) epochMillis() else createdTs)
                 else
                     noteDateDay(if (createdTs == 0L) epochMillis() else createdTs),
-                fontFamily = ScBody, fontSize = 12.5.sp,
-                color = scColors().mutedFg.copy(alpha = 0.75f),
+                fontFamily = ScBody, fontSize = 14.sp,
+                color = scColors().mutedFg.copy(alpha = 0.9f),
                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
             )
 
             Spacer(Modifier.height(8.dp))
             /* "Note" label + the big boxed note area — the reference editor's
              * B I U S̶ | x² x₂ toolbar sits INSIDE the box at the top, the
-             * body text flows below it in the same box */
+             * body text flows below it in the same box. v1.28.0: the label is
+             * bigger (14sp) and the format bar carries a touch more room
+             * above and below so it and the body text both breathe, same as
+             * the reference. */
             Text(
                 "Note",
-                fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 color = scColors().mutedFg,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
@@ -1230,6 +1261,7 @@ private fun NoteEditorView(
                     },
                     readOnly = target.readOnly,
                     visualTransformation = richPaint,
+                    onTextLayout = { bodyLayout = it },
                     textStyle = androidx.compose.ui.text.TextStyle(
                         fontFamily = ScBody, fontSize = 17.sp,
                         lineHeight = 26.sp, color = scColors().foreground,
@@ -1239,7 +1271,8 @@ private fun NoteEditorView(
                         .fillMaxWidth()
                         .heightIn(min = 260.dp)
                         .focusRequester(bodyFocus)
-                        .padding(horizontal = 13.dp, vertical = 12.dp),
+                        .bringIntoViewRequester(caretIntoView)
+                        .padding(horizontal = 13.dp, vertical = 14.dp),
                     decorationBox = { inner ->
                         Box {
                             if (bodyField.text.isEmpty()) {
@@ -1279,7 +1312,7 @@ private fun NoteEditorView(
                 ) {
                     Text(
                         "Cancel",
-                        fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                         color = scColors().foreground,
                     )
                 }
@@ -1303,7 +1336,7 @@ private fun NoteEditorView(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             "Save",
-                            fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            fontFamily = ScBody, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                             color = scColors().primaryFg,
                         )
                     }

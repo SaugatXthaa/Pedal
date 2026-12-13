@@ -56,6 +56,7 @@ import com.scriptura.metropulse.bible.BIBLE_TRANSLATIONS
 import com.scriptura.metropulse.bible.BibleRepo
 import com.scriptura.metropulse.bible.BibleVerse
 import com.scriptura.metropulse.bible.translation
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.BIBLE_NEW_TESTAMENT
 import com.scriptura.metropulse.core.BIBLE_OLD_TESTAMENT
@@ -434,7 +435,7 @@ fun BibleScreen(
                             Text(
                                 (if (sideBySide) "${tr.name} · ${tr2.name}" else tr.name).uppercase(),
                                 fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 2.sp, color = scColors().accent,
+                                letterSpacing = 2.sp.trackedFor(tr.name + (tr2?.name ?: "")), color = scColors().accent,
                             )
                             Text(
                                 if (isNe) bk.nepali else bk.name,
@@ -1122,7 +1123,7 @@ private fun GridDropdown(title: String, values: List<Int>, selected: Int, onSele
         Text(
             title.uppercase(),
             fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp, color = scColors().mutedFg,
+            letterSpacing = 1.2.sp.trackedFor(title), color = scColors().mutedFg,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
         )
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -1182,7 +1183,7 @@ private fun TranslationsDropdown(current: String, onSelect: (String) -> Unit) {
         Text(
             "नेपाली (Nepali)",
             fontFamily = ScBody, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp, color = scColors().mutedFg,
+            letterSpacing = 1.2.sp.trackedFor("नेपाली"), color = scColors().mutedFg,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
         ne.forEach { t ->

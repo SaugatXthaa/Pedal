@@ -157,12 +157,21 @@ fun AudioBibleMiniBar(
 
             Spacer(Modifier.height(8.dp))
 
-            // slideable / seekable progress line — tap or drag anywhere
+            // slideable / seekable progress line — tap or drag anywhere.
+            // ROOT CAUSE FIXED (v1.28.0, "still same issue for the progress
+            // bar"): the played line used align(Alignment.Center) — Compose's
+            // Center centers BOTH axes, so a partial-width gold fill floated
+            // in the MIDDLE of the track, detached from the thumb (exactly
+            // the floating segment in the user's screenshot). A fill must
+            // anchor CenterStart so it grows from the left edge to the thumb.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when {
                         AudioBible.downloading -> "${(AudioBible.downloadProgress * 100).toInt()}%"
                         AudioBible.voice -> "${AudioBible.voiceSeg + 1}/${AudioBible.segCount.coerceAtLeast(1)}"
+                        // while the thumb is dragged, the clock follows the
+                        // finger instead of the playback position
+                        dragFrac != null && AudioBible.dur > 0 -> fmtTime(AudioBible.dur * dragFrac!!)
                         else -> fmtTime(AudioBible.pos)
                     },
                     fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
@@ -225,16 +234,18 @@ fun AudioBibleMiniBar(
                         Modifier
                             .fillMaxWidth()
                             .height(9.dp)
-                            .align(Alignment.Center)
+                            .align(Alignment.CenterStart)
                             .clip(RoundedCornerShape(50))
                             .background(scColors().mutedFg.copy(alpha = 0.35f)),
                     )
-                    // played line — accent, thicker than before (user request)
+                    // played line — accent, thicker than before (user request).
+                    // CenterStart: grows from the LEFT edge up to the thumb
+                    // (the old align(Alignment.Center) floated it mid-track).
                     Box(
                         Modifier
                             .fillMaxWidth(frac)
                             .height(9.dp)
-                            .align(Alignment.Center)
+                            .align(Alignment.CenterStart)
                             .clip(RoundedCornerShape(50))
                             .background(scColors().accent),
                     )

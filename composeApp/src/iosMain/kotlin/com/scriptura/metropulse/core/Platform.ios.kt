@@ -255,3 +255,9 @@ actual fun ttsStop() {
  * hard "offline" verdict here would need the NWPathMonitor callback plumbing
  * for zero audible benefit. */
 actual fun isNetworkOnline(): Boolean = true
+
+/* Play-Protect verification (v1.28.0): iOS apps are codesigned by the OS/Xcode
+ * pipeline and there is no public API to read the certificate digest of an
+ * installed app — the Settings sheet shows "n/a" here. (Play Protect is an
+ * Android-side concern only.) */
+actual fun appSigningSha256(): String? = null

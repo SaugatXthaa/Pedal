@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.core.BibleBook
 import com.scriptura.metropulse.core.DAILY_VERSES
 import com.scriptura.metropulse.core.ScripturaStore
@@ -144,7 +145,7 @@ private fun ReadingProgressSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(ne("NEXT CHAPTER", "अर्को अध्याय"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, color = scColors().mutedFg)
+                    Text(ne("NEXT CHAPTER", "अर्को अध्याय"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp.trackedFor(ne("NEXT CHAPTER", "अर्को अध्याय")), color = scColors().mutedFg)
                     Text(
                         // web ReadingProgress.jsx: book name follows the bible
                         // language — Nepali bible → "नेपाली" name + "अध्याय N"
@@ -159,7 +160,7 @@ private fun ReadingProgressSection(
 
         if (inProgress.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            Text(ne("IN PROGRESS", "प्रगतिमा"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, color = scColors().mutedFg)
+            Text(ne("IN PROGRESS", "प्रगतिमा"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp.trackedFor(ne("IN PROGRESS", "प्रगतिमा")), color = scColors().mutedFg)
             Spacer(Modifier.height(8.dp))
             val shown = if (expanded) inProgress else inProgress.take(3)
             shown.forEach { b ->

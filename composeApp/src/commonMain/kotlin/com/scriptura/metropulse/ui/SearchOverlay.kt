@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.core.BibleBook
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
@@ -127,7 +128,7 @@ fun SearchOverlay(
                 )
             } else {
                 if (bookHits.isNotEmpty()) {
-                    Text(ne("BOOKS", "पुस्तकहरू"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = scColors().mutedFg)
+                    Text(ne("BOOKS", "पुस्तकहरू"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp.trackedFor(ne("BOOKS", "पुस्तकहरू")), color = scColors().mutedFg)
                     Spacer(Modifier.height(6.dp))
                     bookHits.forEach { b ->
                         Row(
@@ -148,7 +149,7 @@ fun SearchOverlay(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                Text(ne("VERSES", "आयातहरू"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = scColors().mutedFg)
+                Text(ne("VERSES", "आयातहरू"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp.trackedFor(ne("VERSES", "आयातहरू")), color = scColors().mutedFg)
                 Spacer(Modifier.height(6.dp))
 
                 if (searching) {

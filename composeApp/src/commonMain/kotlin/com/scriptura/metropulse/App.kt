@@ -532,6 +532,14 @@ fun App() {
                     style = TextStyle(fontSize = 14.sp, color = theme.foreground),
                     modifier = Modifier.padding(top = 10.dp),
                 )
+                Text(
+                    ne(
+                        "Google Play Protect may note this app is self-signed — choose More details → Install anyway. Every update carries the same verified release signature (Settings → App Updates → Signature).",
+                        "Google Play Protect ले यो एप self-signed भनेर देखाउन सक्छ — More details → Install anyway रोज्नुहोस्। हरेक अपडेट उही पुष्टि गरिएको रिलिज हस्ताक्षरसँग आउँछ (सेटिङहरू → एप अपडेटहरू → हस्ताक्षर)।",
+                    ),
+                    style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, color = theme.mutedFg),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
                 Row(
                     Modifier.fillMaxWidth().padding(top = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

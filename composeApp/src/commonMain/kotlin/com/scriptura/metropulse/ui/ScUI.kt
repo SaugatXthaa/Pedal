@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.core.LocalScriptura
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
@@ -89,7 +90,7 @@ fun ScGoldLabel(text: String, modifier: Modifier = Modifier) {
         fontFamily = ScBody,
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 2.sp,
+        letterSpacing = 2.sp.trackedFor(text),
         color = scColors().accent,
     )
 }

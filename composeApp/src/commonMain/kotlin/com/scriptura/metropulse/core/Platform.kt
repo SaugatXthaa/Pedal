@@ -78,6 +78,15 @@ expect fun ttsStop()
  *  Must never throw — callers treat it as a pure hint. */
 expect fun isNetworkOnline(): Boolean
 
+/** The SHA-256 fingerprint of the signing certificate this installed app was
+ *  signed with, formatted "AA:BB:…", or null when the platform has no API
+ *  for it (iOS). Play-Protect verification (user, v1.28.0): the App Updates
+ *  sheet shows it so a user can confirm every build really is the same
+ *  stable release key — the exact check that keeps the sideload verdict
+ *  clean across updates (a different signer per build is what makes Play
+ *  Protect re-flag every install). Never throws; null = unknown. */
+expect fun appSigningSha256(): String?
+
 /** The device's current timezone offset from UTC, in minutes, at [ts] —
  *  so pure-Kotlin date formatting can show the note's LOCAL date/day/time
  *  (the reference app stamps notes with the user's own day and clock time,

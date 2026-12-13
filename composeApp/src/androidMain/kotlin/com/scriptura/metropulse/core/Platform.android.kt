@@ -354,3 +354,20 @@ actual fun isNetworkOnline(): Boolean = try {
 } catch (_: Exception) {
     false
 }
+
+/* Play-Protect verification (v1.28.0): SHA-256 of the signing certificate the
+ * installed app carries. The App Updates sheet prints it so the user can
+ * confirm every OTA/sideloaded build is the SAME stable release key — the
+ * property that keeps Google's package verifiers from re-flagging every
+ * update ("self-signed / unsafe app") the way a per-build key does. */
+actual fun appSigningSha256(): String? = try {
+    val pm = AppContext.get().packageManager
+    val info = @Suppress("DEPRECATION")
+    pm.getPackageInfo(AppContext.get().packageName, android.content.pm.PackageManager.GET_SIGNATURES)
+    val sig = info.signatures?.firstOrNull() ?: return null
+    val md = java.security.MessageDigest.getInstance("SHA-256")
+    md.update(sig.toByteArray())
+    md.digest().joinToString(":") { "%02X".format(it) }
+} catch (_: Exception) {
+    null
+}

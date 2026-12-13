@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.core.MetroPalette
 
 val SheetEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
@@ -71,7 +72,7 @@ fun SheetTitle(text: String, palette: MetroPalette) {
         text,
         modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
         textAlign = TextAlign.Center,
-        style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp, color = palette.dim),
+        style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp.trackedFor(text), color = palette.dim),
     )
 }
 
@@ -87,7 +88,7 @@ fun ConfirmButton(text: String, palette: MetroPalette, onClick: () -> Unit) {
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp, color = palette.ink))
+        Text(text, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp.trackedFor(text), color = palette.ink))
     }
 }
 
@@ -204,7 +205,7 @@ fun MPPillChip(
             style = TextStyle(
                 fontSize = if (dot != null) 10.5.sp else 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = if (dot != null) 1.6.sp else 2.sp,
+                letterSpacing = (if (dot != null) 1.6.sp else 2.sp).trackedFor(text),
                 color = if (selected) palette.acc else palette.ink,
             ),
         )

@@ -176,16 +176,36 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             }
             else -> songs.filter { it.book == category }.sortedBy { it.number ?: Int.MAX_VALUE }
         }
-        if (q.isEmpty()) byMode else byMode.filter { s ->
-            // SEARCH = matching TITLES only + song NUMBER (user request: the
-            // old filter also matched ARTISTS, so queries surfaced songs with
-            // completely unrelated titles — "show matching titles only and
-            // number search"). Number matches hit on the exact or partial
-            // number; title matches are a case-insensitive substring.
-            val num = s.number?.toString()
+        if (q.isEmpty()) byMode else {
+            // SEARCH — the user's ranking order (v1.28.0): TITLE matches come
+            // first, and among them the songs whose FIRST title word matches
+            // the query outrank every other title hit ("make the first title
+            // matching word"); ARTIST-name matches are restored ("show for
+            // artist names matching like before of this new commit" — the
+            // v1.27.0 titles-only filter had dropped them); song NUMBER
+            // matches still work (exact or partial). Inside every rank the
+            // book's own number order is preserved.
             val numericQuery = q.any { it.isDigit() }
-            (s.title ?: "").lowercase().contains(q) ||
-                (numericQuery && num != null && num.contains(q))
+            val words: (String) -> List<String> =
+                { it.split(Regex("\\s+")).filter { w -> w.isNotEmpty() } }
+            byMode.mapNotNull { s ->
+                val t = (s.title ?: "").lowercase()
+                val a = s.artists.joinToString(" ").lowercase()
+                val num = s.number?.toString()
+                val hit = t.contains(q) ||
+                    a.contains(q) ||
+                    (numericQuery && num != null && num.contains(q))
+                if (!hit) null else {
+                    val rank = when {
+                        words(t).firstOrNull()?.startsWith(q) == true -> 0 // first title word
+                        words(t).any { it.startsWith(q) } -> 1             // any title word
+                        t.contains(q) -> 2                                  // title substring
+                        a.contains(q) -> 3                                  // artist name
+                        else -> 4                                           // number only
+                    }
+                    Triple(rank, s.number ?: Int.MAX_VALUE, s)
+                }
+            }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
         }
     }
     val artists = remember(songs) {

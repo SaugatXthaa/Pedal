@@ -42,6 +42,7 @@ import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
 import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.setKeepScreenAwake
 import com.scriptura.metropulse.update.UpdateCenter
@@ -112,46 +113,10 @@ fun SettingsScreen(
         }
 
         Column(Modifier.padding(horizontal = 16.dp)) {
-            // ── Account (web KT; the offline build has no backend, so the
-            //    rows keep the web layout and explain sign-in needs online) ──
-            ScSectionHeader(title = ne("ACCOUNT", "खाता"))
-            Text(
-                ne(
-                    "Sign in to sync your bookmarks, notes, highlights and reading streak across devices.",
-                    "बुकमार्क, नोट, हाइलाइट र पढाइ फ्याँकलाई उपकरणहरूबीच सिंक गर्न साइन इन गर्नुहोस्।",
-                ),
-                fontFamily = ScBody, fontSize = 11.sp, lineHeight = 16.sp,
-                color = scColors().mutedFg,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            )
-            var authHint by remember { mutableStateOf(false) }
-            listOf("Continue with Google", "Continue with Facebook", "Continue with Apple").forEach { p ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, scColors().border)
-                        .background(scColors().card)
-                        .clickable { authHint = true }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        p,
-                        fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                        color = scColors().mutedFg,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            if (authHint) {
-                Text(
-                    "Account sign-in needs the Scriptura online service and is not available in this offline build.",
-                    fontFamily = ScBody, fontSize = 11.sp, lineHeight = 15.sp,
-                    color = scColors().mutedFg.copy(alpha = 0.8f),
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                )
-            }
+            // ── Account/login rows REMOVED (user, v1.28.0: "remove login
+            //    options from settings menu") — the offline build has no
+            //    backend, so the Continue-with-Google/Facebook/Apple rows and
+            //    the sign-in hint only dangled dead UI in the settings menu.
 
 SettingsDivider()
 
@@ -215,7 +180,7 @@ SettingsDivider()
                     ) {
                         Box(Modifier.size(12.dp).clip(CircleShape).background(pair.second))
                         Spacer(Modifier.width(8.dp))
-                        Text(pair.first, fontFamily = ScBody, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = scColors().foreground)
+                        Text(pair.first, fontFamily = ScBody, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp.trackedFor(pair.first), color = scColors().foreground)
                     }
                 }
             }
@@ -240,7 +205,7 @@ SettingsDivider()
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(label, fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp, color = scColors().foreground)
+                        Text(label, fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp.trackedFor(label), color = scColors().foreground)
                     }
                 }
             }
@@ -346,6 +311,47 @@ SettingsDivider()
                         fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         color = if (st is com.scriptura.metropulse.update.UpdateStatus.Available) scColors().primary else scColors().foreground,
                     )
+                }
+                // PLAY-PROTECT VERIFICATION (user, v1.28.0: "the self signing
+                // play store warning is only showing for our app, do full
+                // proper check and fix it. And verify it"): the sheet prints
+                // the signing-certificate fingerprint of THIS installed build
+                // and marks it against the release keystore's known SHA-256.
+                // Every update ships from that ONE keystore (it has never been
+                // regenerated — git history: committed once at the OTA
+                // feature), so this fingerprint is the on-device proof that a
+                // new APK really is the same publisher — the exact property
+                // that keeps Google's verifiers from re-flagging updates.
+                val sigFp = remember { com.scriptura.metropulse.core.appSigningSha256() }
+                val sigVerified = sigFp != null && sigFp == com.scriptura.metropulse.update.BuildInfo.RELEASE_SIGNING_SHA256
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        ne("Signature", "हस्ताक्षर"),
+                        fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            when {
+                                sigFp == null -> "n/a"
+                                sigVerified -> ne("Release signature verified", "रिलिज हस्ताक्षर पुष्टि")
+                                else -> ne("Different signer", "फरक हस्ताक्षर")
+                            },
+                            fontFamily = ScBody, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                sigVerified -> scColors().primary
+                                sigFp == null -> scColors().mutedFg
+                                else -> scColors().foreground
+                            },
+                        )
+                        if (sigFp != null) {
+                            Text(
+                                sigFp,
+                                fontFamily = ScBody, fontSize = 8.5.sp,
+                                color = scColors().mutedFg.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -479,7 +485,7 @@ fun TranslationsScreen(dark: Boolean, onClose: () -> Unit) {
                 Text(
                     label,
                     fontFamily = ScBody, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp, color = scColors().foreground.copy(alpha = 0.6f),
+                    letterSpacing = 1.sp.trackedFor(label), color = scColors().foreground.copy(alpha = 0.6f),
                 )
                 Spacer(Modifier.height(8.dp))
                 list.forEach { t ->
