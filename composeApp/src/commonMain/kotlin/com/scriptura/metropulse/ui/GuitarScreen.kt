@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.core.SettingsStore
+import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.tuner.TunerController
 
 /* Guitar tab — the web app's YH: one guitar tool at a time, default Tuner,
@@ -51,12 +53,18 @@ fun GuitarScreen(
      * while the tuner tab is actually open (user request). */
     LaunchedEffect(view) { if (view != "tuner") tunerController.stop() }
 
+    /* BACK GESTURE (user request): the gesture walks the in-app stack —
+     * full-screen mode first, then Chords/Metronome back to the Tuner. The
+     * App root's handler then takes the Guitar tab back to Home. */
+    PlatformBackHandler(enabled = full) { full = false }
+    PlatformBackHandler(enabled = !full && view != "tuner") { view = "tuner" }
+
     Column(Modifier.fillMaxSize().background(scColors().background)) {
         // tool switcher — Liquid Glass segmented control with lifted lens
         // (hidden while a section is expanded full-screen)
         if (!full) {
             GlassSegmented(
-                options = listOf("Tuner", "Chords", "Metronome"),
+                options = listOf(ne("Tuner", "ट्युनर"), ne("Chords", "कोर्ड"), ne("Metronome", "मेट्रोनोम")),
                 selected = when (view) {
                     "chords" -> 1
                     "metronome" -> 2

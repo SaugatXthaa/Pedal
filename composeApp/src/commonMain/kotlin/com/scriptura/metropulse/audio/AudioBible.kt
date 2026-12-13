@@ -90,6 +90,12 @@ object AudioBible {
      * (MediaPlayer.stop()/AVPlayer item cleared) — the next resume must REPLAY
      * the cached file, not call player.resume() into a dead player */
     private var ended = false
+    /* just after a mini-bar seek the platform player needs a moment to land
+     * the new position — the tick loop used to overwrite `pos` with the
+     * PRE-SEEK `currentPosition` in that window, so the progress line visibly
+     * SNAPPED BACK while sliding (user: "progress bar shows this while
+     * sliding or playing"). Overwrites are suppressed until this deadline. */
+    private var seekHoldUntil = 0L
     /* the chapter's verses, kept so a finished recorded chapter can still
      * fall back to the device voice if the cache file vanished */
     private var startVerses: List<BibleVerse> = emptyList()
@@ -227,6 +233,9 @@ object AudioBible {
         } else if (dur > 0) {
             player.seekTo(f * dur)
             pos = f * dur
+            // let the platform player land the seek before the tick loop
+            // resumes driving `pos` from `currentPosition`
+            seekHoldUntil = epochMillis() + 800L
         }
     }
 
@@ -299,20 +308,23 @@ object AudioBible {
     }
 
     /* recorded mode: tick the real position/duration while playing, stop at
-     * the natural end of the chapter recording */
+     * the natural end of the chapter recording. Ticks every 250 ms so the
+     * mini bar's progress line glides instead of visibly stepping. */
     private suspend fun tickLoop() {
         while (playing) {
             val (p, d) = player.position()
-            pos = p
             if (d > 0) dur = d
-            if (dur > 0 && p >= dur - 0.4f) {
+            // honour a fresh seek — do not snap the bar back to the pre-seek
+            // position while the platform player is still landing it
+            if (epochMillis() >= seekHoldUntil) pos = p
+            if (dur > 0 && p >= dur - 0.4f && epochMillis() >= seekHoldUntil) {
                 playing = false
                 pos = 0f
                 ended = true // player released — resume() must replay the cache
                 player.stop()
                 break
             }
-            delay(400)
+            delay(250)
         }
     }
 

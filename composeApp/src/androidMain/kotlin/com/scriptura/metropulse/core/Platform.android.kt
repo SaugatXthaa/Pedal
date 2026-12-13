@@ -5,9 +5,51 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.compose.runtime.Composable
+import androidx.core.content.ContextCompat
 import com.scriptura.metropulse.AppContext
 
 actual fun epochMillis(): Long = System.currentTimeMillis()
+
+/** Contextual microphone permission request (see commonMain Platform.kt).
+ *  Delegates to MainActivity's registered ActivityResultContract — the
+ *  system dialog can only be fired from the activity that registered it.
+ *  Already granted → immediate true; refused by the system (permanently
+ *  denied) → false, the caller then offers the settings page. */
+actual fun requestMicPermission(onResult: (Boolean) -> Unit) {
+    val granted = try {
+        ContextCompat.checkSelfPermission(
+            AppContext.get(), android.Manifest.permission.RECORD_AUDIO,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    } catch (_: Exception) {
+        false
+    }
+    if (granted) {
+        onResult(true)
+        return
+    }
+    com.scriptura.metropulse.MainActivity.requestMicNow(onResult)
+}
+
+/** Home-tab back confirmation → close the app (Android only). */
+actual fun exitApp() {
+    try {
+        val ctx = AppContext.get()
+        val activity = when (ctx) {
+            is android.app.Activity -> ctx
+            else -> AppContext.activity()
+        } ?: return
+        activity.finishAffinity()
+    } catch (_: Exception) {
+    }
+}
+
+actual val isIosDevice: Boolean = false
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+}
 
 /** The device's current timezone offset from UTC in minutes (DST-aware). */
 actual fun tzOffsetMinutes(ts: Long): Int = try {

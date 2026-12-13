@@ -3,6 +3,8 @@ package com.scriptura.metropulse
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Color
@@ -42,6 +48,12 @@ import com.scriptura.metropulse.audio.AudioBible
 import com.scriptura.metropulse.bible.translation
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.CrashBox
+import com.scriptura.metropulse.core.epochMillis
+import com.scriptura.metropulse.core.exitApp
+import com.scriptura.metropulse.core.isIosDevice
+import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScL10n
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import com.scriptura.metropulse.core.ScripturaStore
@@ -85,11 +97,11 @@ import kotlinx.coroutines.launch
  * the MetroPulse metronome. Dark Scriptura theme (deep navy + gold) by
  * default, matching the reference screenshots. */
 
-private enum class AppTab(val id: String, val label: String, val icon: @Composable (Modifier, Color) -> Unit) {
-    DAILY("daily", "Home", { m2, c2 -> ScHomeIcon(m2, c2) }),
-    READ("read", "Bible", { m2, c2 -> ScBibleIcon(m2, c2) }),
-    SONGS("songs", "Songs", { m2, c2 -> ScSongsIcon(m2, c2) }),
-    GUITAR("guitar", "Guitar", { m2, c2 -> ScGuitarIcon(m2, c2) }),
+private enum class AppTab(val id: String, val label: String, val nepaliLabel: String, val icon: @Composable (Modifier, Color) -> Unit) {
+    DAILY("daily", "Home", "गृह", { m2, c2 -> ScHomeIcon(m2, c2) }),
+    READ("read", "Bible", "बाइबल", { m2, c2 -> ScBibleIcon(m2, c2) }),
+    SONGS("songs", "Songs", "भजन", { m2, c2 -> ScSongsIcon(m2, c2) }),
+    GUITAR("guitar", "Guitar", "गिटार", { m2, c2 -> ScGuitarIcon(m2, c2) }),
 }
 
 private enum class Overlay { NONE, FAVORITES, NOTES }
@@ -134,11 +146,59 @@ fun App() {
     // English bible → English names (web BookSelector `language === "ne"`).
     // Persisted too: reopening the app restores the last translation used.
     var bibleTransId by remember {
-        mutableStateOf(settings.getString("bible_trans")?.takeIf { it.isNotBlank() } ?: "BSB")
+        mutableStateOf(settings.getString("bible_trans")?.takeIf { it.isNotBlank() } ?: "NPNCB")
     }
+    /* App language (user: "when user uses Nepali language translation make
+     * all the app's language to Nepali"): Settings → App Language may force
+     * English or Nepali; with no explicit choice ("auto") the WHOLE app
+     * follows the active bible translation's language — a Nepali bible (NCB /
+     * NNRV / NPB) turns every screen Nepali, an English bible turns it
+     * English. The old setting only wrote the key; nothing read it. */
+    var appLangOverride by remember {
+        mutableStateOf(settings.getString("app_lang")?.takeIf { it == "en" || it == "ne" })
+    }
+    ScL10n.nepali = when (appLangOverride) {
+        "ne" -> true
+        "en" -> false
+        else -> translation(bibleTransId).nepali
+    }
+    fun setAppLang(id: String?) {
+        appLangOverride = id
+        settings.putString("app_lang", id ?: "auto")
+    }
+
     // header-driven overlays (web Z6): logo → sidebar, pill → search, gear → settings
     var sidebarOpen by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(AppScreen.MAIN) }
+
+    /* ── BACK GESTURE NAVIGATION (user request) ────────────────────────
+     * The system back gesture (Android) / left-edge swipe (iOS) walks the
+     * SAME in-app stack as the on-screen back buttons: open sidebar →
+     * header screens (settings/search) → overlays (favorites/notes) →
+     * non-home tabs → Home. At Home, Android shows the "press back again
+     * to close" confirmation below the footer — a second gesture within
+     * 2.5 s closes the app; the hint auto-disappears. iOS never exits
+     * programmatically (Apple policy), so it only navigates. */
+    var exitArmedAt by remember { mutableStateOf(0L) }
+    fun appBack(): Boolean = when {
+        sidebarOpen -> { sidebarOpen = false; true }
+        screen != AppScreen.MAIN -> { screen = AppScreen.MAIN; true }
+        overlay != Overlay.NONE -> { overlay = Overlay.NONE; true }
+        tab != AppTab.DAILY -> { tab = AppTab.DAILY; true }
+        else -> false
+    }
+    // registered BEFORE the content — Compose gives priority to the most
+    // recently composed enabled handler, so screens' own back handlers
+    // (tuner picker, metronome sheets, songs menu…) win over the App level
+    PlatformBackHandler(enabled = true) {
+        if (appBack()) {
+            exitArmedAt = 0
+        } else if (!isIosDevice) {
+            val now = epochMillis()
+            if (exitArmedAt > 0 && now - exitArmedAt < 2500) exitApp()
+            else exitArmedAt = now
+        }
+    }
 
     val theme = scripturaTheme(dark, pal)
 
@@ -212,7 +272,15 @@ fun App() {
         // content (iOS 26 style): scrollable screens run underneath the glass
         // capsule, and the tuner's guitar headstock extends flush into it —
         // the neck touches the footer with no gap.
-        Box(Modifier.fillMaxSize().background(theme.background).statusBarsPadding()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(theme.background)
+                .statusBarsPadding()
+                // iOS edge-swipe back: same stack as Android's back gesture
+                // (observational — never consumes, child scrolling unaffected)
+                .then(if (isIosDevice) Modifier.iosEdgeSwipeBack { appBack() } else Modifier),
+        ) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -261,6 +329,7 @@ fun App() {
                                     onClose = { screen = AppScreen.MAIN },
                                     onSetDark = ::setDark,
                                     onSetPal = ::setPal,
+                                    onSetAppLang = ::setAppLang,
                                     onOpenChapter = ::openChapter,
                                 )
                                 AppScreen.SEARCH -> SearchOverlay(
@@ -356,7 +425,8 @@ fun App() {
         // selected tab, overlaying the content instead of being a flat
         // footer strip.
         GlassTabBar(
-            tabs = AppTab.entries.map { t -> GlassTab(t.label, t.icon) },
+            // tab labels follow the app language (Nepali bible → गृह/बाइबल/भजन/गिटार)
+            tabs = AppTab.entries.map { t -> GlassTab(ne(t.label, t.nepaliLabel), t.icon) },
             selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) tab.ordinal else -1,
             onSelect = { idx ->
                 val t = AppTab.entries[idx]
@@ -373,6 +443,26 @@ fun App() {
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+
+        // "press back again to close" — Android only, below the footer, auto-
+        // disappears after 2.5 s (a second back gesture inside the window
+        // closes the app — user request)
+        LaunchedEffect(exitArmedAt) {
+            if (exitArmedAt > 0) {
+                delay(2500)
+                exitArmedAt = 0
+            }
+        }
+        if (exitArmedAt > 0 && !isIosDevice) {
+            Text(
+                ne("Press back again to close", "बन्द गर्न फेरि पछाडि थिच्नुहोस्"),
+                style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = theme.mutedFg),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 2.dp),
+            )
+        }
     }
 
     // crash black box report (shown only when the previous run died)
@@ -478,3 +568,48 @@ fun App() {
     }
 }
 }
+
+/* iOS edge-swipe back — the touch-level counterpart of Android's system back
+ * gesture (iOS delivers the swipe to the app; Android intercepts it). The
+ * observer NEVER consumes events: child scrollables keep full control, and a
+ * swipe only navigates when it starts within 24dp of the LEFT edge, in the
+ * vertical middle band (avoids the top chip rows), and travels mostly
+ * rightward past ~56dp — then [onBack] fires once for that gesture. */
+private suspend fun AwaitPointerEventScope.waitForAllPointersUp() {
+    while (true) {
+        if (awaitPointerEvent().changes.none { it.pressed }) return
+    }
+}
+
+private fun Modifier.iosEdgeSwipeBack(onBack: () -> Unit): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val edgePx = 24.dp.toPx()
+            val travelPx = 56.dp.toPx()
+            val inBand = down.position.y > size.height * 0.22f &&
+                down.position.y < size.height * 0.92f
+            if (down.position.x > edgePx || !inBand) {
+                waitForAllPointersUp()
+                return@awaitEachGesture
+            }
+            var dxTotal = 0f
+            var dyTotal = 0f
+            var fired = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull() ?: break
+                if (!change.pressed) break
+                dxTotal += change.positionChange().x
+                dyTotal += change.positionChange().y
+                if (!fired && dxTotal > travelPx &&
+                    dxTotal > kotlin.math.abs(dyTotal) * 1.2f
+                ) {
+                    fired = true
+                    onBack()
+                    break
+                }
+            }
+            waitForAllPointersUp()
+        }
+    }

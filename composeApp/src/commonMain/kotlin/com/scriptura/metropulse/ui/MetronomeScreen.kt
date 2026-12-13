@@ -67,10 +67,12 @@ import com.scriptura.metropulse.core.ClickType
 import com.scriptura.metropulse.core.EQ_DEFS
 import com.scriptura.metropulse.core.EqValues
 import com.scriptura.metropulse.core.MetroPalette
+import com.scriptura.metropulse.core.PlatformBackHandler
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.TS_BEATS
 import com.scriptura.metropulse.core.TS_LIST
 import com.scriptura.metropulse.core.metroPalette
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.ui.scColors
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
@@ -168,10 +170,25 @@ fun MetronomeScreen(
     fun apply(s: MetroState) {
         st = s
         persist()
+        // LIVE ADOPTION (user: changes must apply "without needing to turn
+        // off the metronome and turn again") — every option path routes
+        // through here, so BPM / time signature / click sound / volume / EQ
+        // reach the audio engine synchronously; both platform engines read
+        // the config fresh at every beat
         engine.update(buildConfig(s))
     }
 
+    // BPM changes push to the engine EXPLICITLY (dial drags, +/- steps, tap
+    // tempo) — not only through the LaunchedEffect(st) fallback below
+    fun setBpm(nb: Int) = apply(st.copy(bpm = nb.coerceIn(30, 240)))
+
     Box(Modifier.fillMaxSize().background(palette.bg)) {
+        // system back closes the metronome's option sheets / the
+        // modify-sound screen first
+        PlatformBackHandler(enabled = sheet != null || modOpen) {
+            sheet = null
+            modOpen = false
+        }
         // status bar is padded at the App root; the tab bar below handles the
         // navigation bar inset — no systemBarsPadding here
         Column(Modifier.fillMaxSize()) {
@@ -205,16 +222,16 @@ fun MetronomeScreen(
             // BPM readout
             Column(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    StepButton("−", palette) { st = st.copy(bpm = (st.bpm - 1).coerceIn(30, 240)); persist() }
+                    StepButton("−", palette) { setBpm(st.bpm - 1) }
                     Text(
                         "${st.bpm}",
                         modifier = Modifier.width(146.dp),
                         textAlign = TextAlign.Center,
                         style = TextStyle(fontSize = 74.sp, fontWeight = FontWeight.ExtraLight, letterSpacing = 2.sp, color = palette.ink),
                     )
-                    StepButton("+", palette) { st = st.copy(bpm = (st.bpm + 1).coerceIn(30, 240)); persist() }
+                    StepButton("+", palette) { setBpm(st.bpm + 1) }
                 }
-                Text("BPM", style = TextStyle(fontSize = 10.sp, letterSpacing = 5.sp, color = palette.dim))
+                Text(ne("BPM", "बिपिएम"), style = TextStyle(fontSize = 10.sp, letterSpacing = 5.sp, color = palette.dim))
             }
             // dial
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -224,7 +241,7 @@ fun MetronomeScreen(
                     accentPlaying = shownBeat >= 0,
                     palette = palette,
                     diameterDp = androidx.compose.ui.unit.Dp(dialPx),
-                    onBpm = { nb -> st = st.copy(bpm = nb); persist() },
+                    onBpm = { nb -> setBpm(nb) },
                     onTap = {
                         // tap tempo
                         val now = TimeSource.Monotonic.markNow()
@@ -234,7 +251,7 @@ fun MetronomeScreen(
                         if (taps.size >= 2) {
                             val gaps = taps.zipWithNext { a, b -> a.elapsedNow().inWholeMilliseconds - b.elapsedNow().inWholeMilliseconds }
                             val avg = gaps.average()
-                            st = st.copy(bpm = (60000.0 / avg).roundToInt().coerceIn(30, 240)); persist()
+                            setBpm((60000.0 / avg).roundToInt())
                         }
                     },
                 )
@@ -520,7 +537,7 @@ private fun ClickSoundSheet(
             .height(480.dp)
             .background(palette.sheet),
     ) {
-        SheetTitle("CLICK SOUND", palette)
+        SheetTitle(ne("CLICK SOUND", "क्लिक आवाज"), palette)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 10.dp)) {
             ClickType.entries.forEach { s ->
                 val sel = st.soundId == s.id
@@ -588,7 +605,7 @@ private fun ClickSoundSheet(
                 }
             }
         }
-        ConfirmButton("CONFIRM", palette) { onClose() }
+        ConfirmButton(ne("CONFIRM", "पुष्टि गर्नुहोस्"), palette) { onClose() }
         // tail clearance: the floating glass tab bar (58dp + 4dp) floats
         // OVER this empty sheet tail so CONFIRM stays visible above it
         Spacer(Modifier.navigationBarsPadding().height(66.dp))
@@ -610,7 +627,7 @@ private fun SigSheet(
             .height(510.dp)
             .background(palette.sheet),
     ) {
-        SheetTitle("TIME SIGNATURE", palette)
+        SheetTitle(ne("TIME SIGNATURE", "टाइम सिग्नेचर"), palette)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 10.dp)) {
             TS_LIST.forEachIndexed { i, ts ->
                 val sel = i == st.tsIdx
@@ -625,7 +642,7 @@ private fun SigSheet(
                     )
                 }
             }
-            SheetTitle("THEME", palette)
+            SheetTitle(ne("THEME", "थिम"), palette)
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MPPillChip("COLD BLUES", st.pal == "cold", palette, dot = Color(0xFF7B6FEA), modifier = Modifier.weight(1f)) { onUpdate(st.copy(pal = "cold")) }
                 MPPillChip("METAL", st.pal == "metal", palette, dot = Color(0xFF8FE7F7), modifier = Modifier.weight(1f)) { onUpdate(st.copy(pal = "metal")) }
@@ -634,11 +651,11 @@ private fun SigSheet(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("ACCENT FIRST BEAT", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim))
+                Text(ne("ACCENT FIRST BEAT", "पहिलो बिट जोड"), modifier = Modifier.weight(1f), style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = palette.dim))
                 ToggleSwitch(st.accent, palette.acc, palette.faint) { onUpdate(st.copy(accent = !st.accent)) }
             }
         }
-        ConfirmButton("CONFIRM", palette) { onClose() }
+        ConfirmButton(ne("CONFIRM", "पुष्टि गर्नुहोस्"), palette) { onClose() }
         // tail clearance so CONFIRM stays above the floating pill bar
         Spacer(Modifier.navigationBarsPadding().height(66.dp))
     }
@@ -656,7 +673,7 @@ private fun VolumeSheet(palette: MetroPalette, volume: Double, onVolume: (Double
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SheetTitle("VOLUME", palette)
+        SheetTitle(ne("VOLUME", "भोल्युम"), palette)
         // web uses a full-width native <input type="range"> — big track, big
         // thumb, easy to grab. Material3's default slider renders far smaller,
         // so draw the range input look explicitly.
@@ -667,7 +684,7 @@ private fun VolumeSheet(palette: MetroPalette, volume: Double, onVolume: (Double
             track = palette.faint,
             modifier = Modifier.fillMaxWidth(),
         )
-        ConfirmButton("CONFIRM", palette) { onClose() }
+        ConfirmButton(ne("CONFIRM", "पुष्टि गर्नुहोस्"), palette) { onClose() }
         // tail clearance so CONFIRM stays above the floating pill bar
         Spacer(Modifier.navigationBarsPadding().height(66.dp))
     }
@@ -760,7 +777,7 @@ private fun ModifySoundScreen(
                 BackArrowIcon(Modifier.size(20.dp), palette.dim)
             }
             Spacer(Modifier.weight(1f))
-            Text("MODIFY SOUND", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp, color = palette.dim))
+            Text(ne("MODIFY SOUND", "आवाज समायोजन"), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 3.5.sp, color = palette.dim))
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                 HamburgerIcon(Modifier.size(19.dp), palette.dim)
@@ -823,7 +840,7 @@ private fun ModifySoundScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    if (soundSaved) "SOUND SAVED" else "SAVE",
+                    if (soundSaved) ne("SOUND SAVED", "आवाज सेभ भयो") else ne("SAVE", "सेभ"),
                     style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = if (soundSaved) palette.acc else palette.ink),
                 )
             }

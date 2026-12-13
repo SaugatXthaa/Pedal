@@ -1,5 +1,7 @@
 package com.scriptura.metropulse.core
 
+import androidx.compose.runtime.Composable
+
 /* Wall-clock epoch milliseconds (needed for the daily-verse rotation).
  * Kept as an expect/actual because commonMain has no clock API. */
 expect fun epochMillis(): Long
@@ -7,6 +9,34 @@ expect fun epochMillis(): Long
 /** Opens the OS settings page for this app (used when the microphone was
  *  permanently denied — the tuner can then deep-link the user to the toggle). */
 expect fun openAppSettings()
+
+/** Asks the OS for microphone access from wherever the user is (the tuner
+ *  screen). The OLD flow asked exactly once at app launch — a user who denied
+ *  that pre-emptive prompt could never recover: the tuner stayed dead with
+ *  "allow it in system settings" until they dug through Settings by hand.
+ *  Now the request fires when the user actually opens the tuner and taps the
+ *  hint. `onResult(false)` means still denied (Android may refuse to show the
+ *  dialog again after "don't ask again") — the caller opens app settings.
+ *  iOS: the AVAudioSession record-permission dialog; the callback is
+ *  dispatched on the main queue. */
+expect fun requestMicPermission(onResult: (Boolean) -> Unit)
+
+/** True on iOS, false on Android — drives the in-app edge-swipe-back handler
+ *  (Android's system back gesture is delivered through the BackHandler chain
+ *  instead; a touch-level observer there would double-fire). */
+expect val isIosDevice: Boolean
+
+/** Closes the app from the Home-tab back confirmation. Android:
+ *  finishAffinity on the current activity. iOS: a no-op — Apple forbids
+ *  programmatic exit, so the confirmation is Android-only UI. */
+expect fun exitApp()
+
+/** System back handling, portable. Android wraps
+ *  androidx.activity.compose.BackHandler (gesture + button both land here);
+ *  iOS has no system back event, so the actual is a no-op — iOS edge-swipe
+ *  back is a touch-level observer installed by the App root instead. */
+@Composable
+expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 /** Keeps the screen awake while reading (Settings → Always On Display).
  *  Android: FLAG_KEEP_SCREEN_ON on the activity window; iOS: idleTimerDisabled. */

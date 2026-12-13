@@ -86,7 +86,12 @@ actual class MicSource actual constructor() {
             AppContext.get(), android.Manifest.permission.RECORD_AUDIO,
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!granted) {
-            onError("Microphone blocked — allow it in system settings, then tap here")
+            // deliberately WITHOUT the word "settings" — the tuner's hint keys
+            // off that word to decide between re-asking the OS for the
+            // permission (contextual dialog, added after users who denied the
+            // launch prompt were stranded with a dead tuner) and opening the
+            // system settings page
+            onError("Tap to allow the microphone access")
             return false
         }
         val minBuf = AudioRecord.getMinBufferSize(

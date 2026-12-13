@@ -108,14 +108,26 @@ class TunerController(private val mic: MicSource) {
     private var lastStable = TimeSource.Monotonic.markNow()
     private var hadFreq = false
     private var running = false
+    /** consecutive rejected frames — the pin survives short blips */
+    private var rejectStreak = 0
 
     // last 3 accepted frequencies for the stability rule
     private val recentFreqs = ArrayDeque<Double>()
 
-    /** gate derived from the selected tuning: min/max target ±100 cents */
+    /** gate derived from the selected tuning: min/max target ±300 cents.
+     *  The old ±100-cent gate REJECTED the very notes a real user needs to
+     *  tune: a guitar strung more than a semitone out (whole guitar flat, a
+     *  dropped low E, a badly bent high E) read outside the span and every
+     *  pluck was discarded — the gauge sat on "-- Hz" forever (user: "not
+     *  tuning anything"). ±300 cents still excludes road/engines rumble
+     *  (38 Hz bus drone vs the guitar6 floor 69 Hz) while accepting any
+     *  near-string pitch. MANUAL mode (peg tapped) accepts the full
+     *  detector range: the user chose the string, ANY pitch is measured
+     *  against it — standard tuner behaviour for badly detuned strings. */
     private fun gateRange(): Pair<Double, Double> {
         val t = targetFreqs
         if (t.isEmpty()) return FREQ_MIN to FREQ_MAX
+        if (manualIdx != null) return FREQ_MIN to FREQ_MAX
         val lo = t.min() * GATE_CENTS_SCALE
         val hi = t.max() / GATE_CENTS_SCALE
         return lo to hi
@@ -165,6 +177,7 @@ class TunerController(private val mic: MicSource) {
         firstAccepted = null
         rmsAtStart = 0.0
         cooldownStart = null
+        rejectStreak = 0
         recentFreqs.clear()
         breakPin()
     }
@@ -208,6 +221,7 @@ class TunerController(private val mic: MicSource) {
 
         if (accepted != null) {
             hadFreq = true
+            rejectStreak = 0
             // a swelling envelope means a NEW sound (speech vowel AM, crowd
             // bursts, re-pluck) — a ringing string only decays
             if (prevAcceptedRms > 0.0) {
@@ -258,26 +272,38 @@ class TunerController(private val mic: MicSource) {
                 }
             }
         } else {
-            // rejected or silent: drop all pending evidence immediately
-            prevAcceptedRms = 0.0
-            lastAcceptedRms = 0.0
-            rmsHistory.clear()
-            firstAccepted = null
-            rmsAtStart = 0.0
-            breakPin()
-            recentFreqs.clear()
-            streak = 0
-            if (hadFreq && lastStable.elapsedNow().inWholeMilliseconds > holdMs &&
-                lastUi.elapsedNow().inWholeMilliseconds >= uiEveryMs
-            ) {
-                lastUi = now
-                hadFreq = false
-                _state.value = _state.value.copy(
-                    inTune = false,
-                    detectedFreq = null,
-                    cents = null,
-                    targetIdx = null,
-                )
+            // rejected or silent. A SINGLE bad frame (one clarity dip in a
+            // ringing string, one AGC hiccup) used to shatter the pin and
+            // clear every recentFreqs/rmsHistory entry — real rooms produce
+            // such dips constantly, so the lock ladder could never complete.
+            // A transient blip is now absorbed: the pin holds for up to
+            // REJECT_RESET_STREAK consecutive bad frames before the full
+            // reset below. Silence between plucks builds the streak in ~4
+            // frames (~130 ms), so the release-to-idle path is barely delayed.
+            rejectStreak++
+            if (rejectStreak >= REJECT_RESET_STREAK) {
+                rejectStreak = 0
+                // drop all pending evidence immediately
+                prevAcceptedRms = 0.0
+                lastAcceptedRms = 0.0
+                rmsHistory.clear()
+                firstAccepted = null
+                rmsAtStart = 0.0
+                breakPin()
+                recentFreqs.clear()
+                streak = 0
+                if (hadFreq && lastStable.elapsedNow().inWholeMilliseconds > holdMs &&
+                    lastUi.elapsedNow().inWholeMilliseconds >= uiEveryMs
+                ) {
+                    lastUi = now
+                    hadFreq = false
+                    _state.value = _state.value.copy(
+                        inTune = false,
+                        detectedFreq = null,
+                        cents = null,
+                        targetIdx = null,
+                    )
+                }
             }
         }
     }
@@ -371,11 +397,19 @@ class TunerController(private val mic: MicSource) {
         // lock additionally requires the string's decay signature: a note
         // whose envelope is not steadily falling is a voice/hum, not a
         // plucked string — this kills the re-lock ratchet through vowel
-        // undulation phases
+        // undulation phases.
+        // REAL-WORLD FIX (user: tuner dead while playing): the initial LOCK
+        // no longer demands the decay signature — every pluck ATTACKS first
+        // (RMS rising through the pin-formation frames), so the strict rule
+        // postponed the lock past the loudest, cleanest part of every note,
+        // and on sustained sources (an amplified/electric guitar note, a
+        // bowed tone) it NEVER granted a lock at all. Sustained-sound abuse
+        // is still handled by the sustain cap (a note neither swelling nor
+        // decaying is force-released after SUSTAIN_CAP_MS + cooldown), and
+        // the glide/re-anchor path keeps its monotone-decay requirement.
         if (!locked && pinFrames >= LOCK_FRAMES &&
             kotlin.math.abs(centsBetween(center, pinOrigin)) <= LOCK_DRIFT_CENTS &&
-            pinMaxDev <= LOCK_JITTER_CENTS &&
-            isMonotoneDecay()
+            pinMaxDev <= LOCK_JITTER_CENTS
         ) locked = true
         if (!locked && pinFrames >= LOCK_FRAMES) {
             trace?.invoke("PIN not locked frames=$pinFrames centerDrift=${fx(kotlin.math.abs(centsBetween(center, pinOrigin)), 0)} maxDev=${fx(pinMaxDev, 0)}")
@@ -527,8 +561,13 @@ class TunerController(private val mic: MicSource) {
         const val SUSTAIN_CAP_MS = 1500L     // non-decaying sound = not a string
         const val SUSTAIN_FLAT_DB = 2.0      // <2 dB change over the cap = flat
         const val COOLDOWN_MS = 800L         // silence after a sustain release
-        /** 2^(-100/1200): ±100-cent margin around the selected tuning's span */
+        /** rejected frames tolerated before the pin is shattered (~130 ms) */
+        const val REJECT_RESET_STREAK = 4
+        /** 2^(-300/1200): ±300-cent margin around the selected tuning's span —
+         *  wide enough to catch a guitar strung a third out of tune (the old
+         *  ±100-cent gate discarded those plucks entirely), tight enough to
+         *  keep road/engine rumble out */
         @Suppress("MemberVisibilityCanBePrivate")
-        const val GATE_CENTS_SCALE = 0.9438743126816935
+        const val GATE_CENTS_SCALE = 0.8408964152537145
     }
 }

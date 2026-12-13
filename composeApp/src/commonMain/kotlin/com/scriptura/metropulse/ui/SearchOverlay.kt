@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.BibleBook
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
@@ -42,7 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
-/* Full Bible search — opened from the header "Search Bible..." pill (web
+/* Full Bible search — opened from the header ne("Search Bible...", "बाइबल खोज्नुहोस्…") pill (web
  * Z6 onOpenFullSearch). Matches book names first (jump straight to the
  * book), then verse text inside the chapters already on disk (cached from
  * reading), so results are instant and work offline. Tapping a verse opens
@@ -100,7 +101,7 @@ fun SearchOverlay(
                             Spacer(Modifier.width(8.dp))
                             Box {
                                 if (query.isEmpty()) {
-                                    Text("Search Bible...", fontFamily = ScBody, fontSize = 15.sp, color = scColors().mutedFg)
+                                    Text(ne("Search Bible...", "बाइबल खोज्नुहोस्…"), fontFamily = ScBody, fontSize = 15.sp, color = scColors().mutedFg)
                                 }
                                 inner()
                             }
@@ -119,14 +120,14 @@ fun SearchOverlay(
         ) {
             if (q.isEmpty()) {
                 Text(
-                    "Search by book name or any words in a verse. Chapters you have already opened are searchable offline.",
+                    ne("Search by book name or any words in a verse. Chapters you have already opened are searchable offline.", "पुस्तकको नाम वा आयातका शब्दहरूले खोज्नुहोस्। पहिले खोलेका अध्यायहरू अफलाइन खोज्न मिल्छ।"),
                     fontFamily = ScBody, fontSize = 13.sp, lineHeight = 19.sp,
                     color = scColors().mutedFg,
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
             } else {
                 if (bookHits.isNotEmpty()) {
-                    Text("BOOKS", fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = scColors().mutedFg)
+                    Text(ne("BOOKS", "पुस्तकहरू"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = scColors().mutedFg)
                     Spacer(Modifier.height(6.dp))
                     bookHits.forEach { b ->
                         Row(
@@ -147,11 +148,11 @@ fun SearchOverlay(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                Text("VERSES", fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = scColors().mutedFg)
+                Text(ne("VERSES", "आयातहरू"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = scColors().mutedFg)
                 Spacer(Modifier.height(6.dp))
 
                 if (searching) {
-                    Text("Searching…", fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg, modifier = Modifier.padding(vertical = 8.dp))
+                    Text(ne("Searching…", "खोजि हुँदै…"), fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg, modifier = Modifier.padding(vertical = 8.dp))
                 }
                 if (verseHits.isEmpty() && !searching && bookHits.isEmpty()) {
                     Text(

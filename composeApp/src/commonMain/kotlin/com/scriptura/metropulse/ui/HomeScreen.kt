@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.BibleBook
 import com.scriptura.metropulse.core.DAILY_VERSES
 import com.scriptura.metropulse.core.ScripturaStore
@@ -122,7 +123,7 @@ private fun ReadingProgressSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ScTrendingIcon(Modifier.size(16.dp), scColors().accent)
                 Spacer(Modifier.width(8.dp))
-                Text("Reading Progress", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+                Text(ne("Reading Progress", "पढाइ प्रगति"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
             }
             Text("$pct%", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scColors().accent)
         }
@@ -143,7 +144,7 @@ private fun ReadingProgressSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("NEXT CHAPTER", fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, color = scColors().mutedFg)
+                    Text(ne("NEXT CHAPTER", "अर्को अध्याय"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, color = scColors().mutedFg)
                     Text(
                         // web ReadingProgress.jsx: book name follows the bible
                         // language — Nepali bible → "नेपाली" name + "अध्याय N"
@@ -158,7 +159,7 @@ private fun ReadingProgressSection(
 
         if (inProgress.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            Text("IN PROGRESS", fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, color = scColors().mutedFg)
+            Text(ne("IN PROGRESS", "प्रगतिमा"), fontFamily = ScBody, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp, color = scColors().mutedFg)
             Spacer(Modifier.height(8.dp))
             val shown = if (expanded) inProgress else inProgress.take(3)
             shown.forEach { b ->
@@ -194,7 +195,7 @@ private fun ReadingProgressSection(
             }
             if (inProgress.size > 3) {
                 Text(
-                    if (expanded) "Show less" else "Show ${inProgress.size - 3} more",
+                    if (expanded) ne("Show less", "कम देखाउनुहोस्") else "Show ${inProgress.size - 3} more",
                     fontFamily = ScBody, fontSize = 12.sp, color = scColors().primary,
                     modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 6.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -225,7 +226,7 @@ private fun VerseOfTheDaySection(store: ScripturaStore) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScBibleIcon(Modifier.size(16.dp), scColors().accent)
             Spacer(Modifier.width(8.dp))
-            Text("Verse of the Day", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+            Text(ne("Verse of the Day", "आजको आयात"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }
         Spacer(Modifier.height(12.dp))
         // web YB section 2: quote + ref, divider, Nepali quote + ref — no action footer
@@ -268,10 +269,10 @@ private data class QuickTile(
 @Composable
 private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Unit, onOpenGuitarTool: (String) -> Unit) {
     val tiles = listOf(
-        QuickTile("favorites", "Bookmarks", Color(0xFFEF4444)) { m, c -> ScBookmarkIcon(m, c) },
-        QuickTile("notes", "Notes", Color(0xFFF59E0B)) { m, c -> ScNoteIcon(m, c) },
-        QuickTile("chords", "Chords Library", Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
-        QuickTile("metronome", "Metronome", Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
+        QuickTile("favorites", ne("Bookmarks", "बुकमार्कहरू"), Color(0xFFEF4444)) { m, c -> ScBookmarkIcon(m, c) },
+        QuickTile("notes", ne("Notes", "नोटहरू"), Color(0xFFF59E0B)) { m, c -> ScNoteIcon(m, c) },
+        QuickTile("chords", ne("Chords Library", "कोर्ड सङ्ग्रह"), Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
+        QuickTile("metronome", ne("Metronome", "मेट्रोनोम"), Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
     )
     // PERF: one parsed bookmarks snapshot per entry — the old code parsed the
     // whole bookmark list TWICE per recomposition (tile count + notes badge)
@@ -281,7 +282,7 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScChartIcon(Modifier.size(16.dp), scColors().accent)
             Spacer(Modifier.width(8.dp))
-            Text("Quick Access", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+            Text(ne("Quick Access", "द्रुत पहुँच"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }
         Spacer(Modifier.height(12.dp))
         tiles.chunked(2).forEach { rowTiles ->
@@ -338,7 +339,7 @@ private fun WeeklyPlanSection() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScBookmarkIcon(Modifier.size(16.dp), scColors().accent)
             Spacer(Modifier.width(8.dp))
-            Text("Weekly Reading Plan", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+            Text(ne("Weekly Reading Plan", "साप्ताहिक पठन योजना"), fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
         }
         Spacer(Modifier.height(12.dp))
         days.forEachIndexed { i, d ->

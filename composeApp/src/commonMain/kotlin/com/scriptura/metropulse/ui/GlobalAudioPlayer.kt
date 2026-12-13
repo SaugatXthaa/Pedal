@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.AudioBible
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.bible.translation
 
 /* ── Global Audio Bible mini player ───────────────────────────────────────
@@ -93,18 +94,18 @@ fun AudioBibleMiniBar(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            "Audio Bible — ${AudioBible.bookName} ${AudioBible.chapter}",
+                            ne("Audio Bible — ", "अडियो बाइबल — ") + "${AudioBible.bookName} ${AudioBible.chapter}",
                             fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
                             color = scColors().foreground, maxLines = 1,
                         )
                         Text(
                             when {
                                 AudioBible.downloading ->
-                                    "${translation(AudioBible.transId).name} · Loading… ${(AudioBible.downloadProgress * 100).toInt()}%"
+                                    "${translation(AudioBible.transId).name} · " + ne("Loading… ", "लोड हुँदै… ") + "${(AudioBible.downloadProgress * 100).toInt()}%"
                                 AudioBible.voice ->
-                                    "${translation(AudioBible.transId).name} · Offline voice"
+                                    "${translation(AudioBible.transId).name} · " + ne("Offline voice", "अफलाइन आवाज")
                                 else ->
-                                    "${translation(AudioBible.transId).name} · Recorded audio"
+                                    "${translation(AudioBible.transId).name} · " + ne("Recorded audio", "रेकर्डेड अडियो")
                             },
                             fontSize = 10.5.sp, color = scColors().mutedFg, maxLines = 1,
                         )
@@ -159,30 +160,47 @@ fun AudioBibleMiniBar(
             // slideable / seekable progress line — tap or drag anywhere
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (AudioBible.voice) "${AudioBible.voiceSeg + 1}/${AudioBible.segCount.coerceAtLeast(1)}" else fmtTime(AudioBible.pos),
+                    when {
+                        AudioBible.downloading -> "${(AudioBible.downloadProgress * 100).toInt()}%"
+                        AudioBible.voice -> "${AudioBible.voiceSeg + 1}/${AudioBible.segCount.coerceAtLeast(1)}"
+                        else -> fmtTime(AudioBible.pos)
+                    },
                     fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
                     color = scColors().foreground,
                     textAlign = TextAlign.End, modifier = Modifier.width(44.dp),
                 )
                 Spacer(Modifier.width(8.dp))
 
-                val stateFrac = if (AudioBible.voice) {
-                    if (AudioBible.segCount > 0) (AudioBible.voiceSeg + 1f) / AudioBible.segCount else 0f
-                } else if (AudioBible.dur > 0) AudioBible.pos / AudioBible.dur else 0f
+                val stateFrac = when {
+                    // DOWNLOADING — the bar visualizes the chapter download
+                    // itself (user: "download option not showing / not
+                    // visible properly"): the accent line fills with the
+                    // real HTTP progress instead of sitting at zero
+                    AudioBible.downloading -> AudioBible.downloadProgress.coerceIn(0f, 1f)
+                    AudioBible.voice ->
+                        if (AudioBible.segCount > 0) (AudioBible.voiceSeg + 1f) / AudioBible.segCount else 0f
+                    AudioBible.dur > 0 -> AudioBible.pos / AudioBible.dur
+                    else -> 0f
+                }
                 val frac = (dragFrac ?: stateFrac).coerceIn(0f, 1f)
 
                 BoxWithConstraints(
                     Modifier
                         .weight(1f)
-                        .height(32.dp)
-                        .pointerInput(Unit) {
+                        .height(36.dp)
+                        // seeking is meaningless until the chapter file exists —
+                        // the detectors are keyed on `downloading` so they
+                        // come alive the moment playback can begin
+                        .pointerInput(AudioBible.downloading) {
+                            if (AudioBible.downloading) return@pointerInput
                             detectTapGestures { offset ->
                                 AudioBible.seekToFraction(
                                     (offset.x / size.width.toDouble()).toFloat(),
                                 )
                             }
                         }
-                        .pointerInput(Unit) {
+                        .pointerInput(AudioBible.downloading) {
+                            if (AudioBible.downloading) return@pointerInput
                             detectHorizontalDragGestures(
                                 onDragStart = { offset ->
                                     dragFrac = (offset.x / size.width.toDouble())
@@ -206,7 +224,7 @@ fun AudioBibleMiniBar(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(7.dp)
+                            .height(9.dp)
                             .align(Alignment.Center)
                             .clip(RoundedCornerShape(50))
                             .background(scColors().mutedFg.copy(alpha = 0.35f)),
@@ -215,7 +233,7 @@ fun AudioBibleMiniBar(
                     Box(
                         Modifier
                             .fillMaxWidth(frac)
-                            .height(7.dp)
+                            .height(9.dp)
                             .align(Alignment.Center)
                             .clip(RoundedCornerShape(50))
                             .background(scColors().accent),
@@ -223,9 +241,9 @@ fun AudioBibleMiniBar(
                     // grabbable thumb — makes the seek affordance obvious
                     Box(
                         Modifier
-                            .size(14.dp)
+                            .size(18.dp)
                             .align(Alignment.CenterStart)
-                            .offset(x = trackW * frac - 7.dp)
+                            .offset(x = trackW * frac - 9.dp)
                             .clip(CircleShape)
                             .background(scColors().accent)
                             .border(2.dp, scColors().card, CircleShape),

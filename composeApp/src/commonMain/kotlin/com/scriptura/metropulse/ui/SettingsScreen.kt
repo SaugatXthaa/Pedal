@@ -41,6 +41,7 @@ import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.setKeepScreenAwake
 import com.scriptura.metropulse.update.UpdateCenter
@@ -60,12 +61,13 @@ fun SettingsScreen(
     onClose: () -> Unit,
     onSetDark: (Boolean) -> Unit,
     onSetPal: (String) -> Unit,
+    onSetAppLang: (String?) -> Unit,
     onOpenChapter: (String, Int) -> Unit,
 ) {
     scripturaTheme(dark)
     val scope = rememberCoroutineScope()
 
-    var appLang by remember { mutableStateOf(store.getString("app_lang") ?: "en") }
+    var appLang by remember { mutableStateOf(store.getString("app_lang")?.takeIf { it == "en" || it == "ne" } ?: "auto") }
     var metroPal by remember { mutableStateOf(store.getString("pal") ?: "cold") }
     var metroMode by remember { mutableStateOf(store.getString("theme") ?: "dark") }
     // keep the chips in sync with the app theme when it changes elsewhere
@@ -103,7 +105,7 @@ fun SettingsScreen(
             ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, onClose, size = 36.dp)
             Spacer(Modifier.width(8.dp))
             Text(
-                "Settings",
+                ne("Settings", "सेटिङहरू"),
                 fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 color = scColors().foreground,
             )
@@ -112,9 +114,12 @@ fun SettingsScreen(
         Column(Modifier.padding(horizontal = 16.dp)) {
             // ── Account (web KT; the offline build has no backend, so the
             //    rows keep the web layout and explain sign-in needs online) ──
-            ScSectionHeader(title = "ACCOUNT")
+            ScSectionHeader(title = ne("ACCOUNT", "खाता"))
             Text(
-                "Sign in to sync your bookmarks, notes, highlights and reading streak across devices.",
+                ne(
+                    "Sign in to sync your bookmarks, notes, highlights and reading streak across devices.",
+                    "बुकमार्क, नोट, हाइलाइट र पढाइ फ्याँकलाई उपकरणहरूबीच सिंक गर्न साइन इन गर्नुहोस्।",
+                ),
                 fontFamily = ScBody, fontSize = 11.sp, lineHeight = 16.sp,
                 color = scColors().mutedFg,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
@@ -151,10 +156,17 @@ fun SettingsScreen(
 SettingsDivider()
 
             // ── App Language (web: English / नेपाली) ──
-            ScSectionHeader(title = "App Language")
+            // "auto" = follow the active Bible translation's language (the
+            // default the user asked for: picking a Nepali bible makes the
+            // WHOLE app Nepali); explicit English/Nepali force the language.
+            ScSectionHeader(title = ne("App Language", "एप भाषा"))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("en" to ("English" to "English"), "ne" to ("नेपाली" to "Nepali")).forEach { (id, pair) ->
-                    val sel = appLang == id
+                listOf(
+                    null to ("Auto" to "स्वतः"),
+                    "en" to ("English" to "English"),
+                    "ne" to ("नेपाली" to "नेपाली"),
+                ).forEach { (id, pair) ->
+                    val sel = appLang == (id ?: "auto")
                     Column(
                         Modifier
                             .weight(1f)
@@ -162,8 +174,8 @@ SettingsDivider()
                             .border(1.dp, if (sel) scColors().primary else scColors().border, RoundedCornerShape(10.dp))
                             .background(if (sel) scColors().primary.copy(alpha = 0.1f) else Color.Transparent)
                             .clickable {
-                                appLang = id
-                                store.putString("app_lang", id)
+                                appLang = id ?: "auto"
+                                onSetAppLang(id)
                             }
                             .padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -177,7 +189,7 @@ SettingsDivider()
 SettingsDivider()
 
             // ── App Theme (web: palettes + mode — the metronome palette keys) ──
-            ScSectionHeader(title = "App Theme")
+            ScSectionHeader(title = ne("App Theme", "एप थिम"))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("cold" to ("COLD BLUES" to Color(0xFF7B6FEA)), "metal" to ("METAL" to Color(0xFF8FE7F7))).forEach { (id, pair) ->
                     val sel = metroPal == id
@@ -209,7 +221,7 @@ SettingsDivider()
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("light" to "LIGHT", "dark" to "DARK").forEach { (id, label) ->
+                listOf("light" to ne("LIGHT", "उज्यालो"), "dark" to ne("DARK", "अँध्यारो")).forEach { (id, label) ->
                     val sel = metroMode == id
                     Box(
                         Modifier
@@ -241,8 +253,8 @@ SettingsDivider()
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Always On Display", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
-                    Text("Keep screen awake while reading", fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
+                    Text(ne("Always On Display", "सधैँ खुला डिस्प्ले"), fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+                    Text(ne("Keep screen awake while reading", "पढ्दा स्क्रिन खुला राख्नुहोस्"), fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
                 }
                 ToggleSwitch(alwaysOn, scColors().primary, scColors().muted) {
                     alwaysOn = !alwaysOn
@@ -266,8 +278,8 @@ SettingsDivider()
                 ScBibleIcon(Modifier.size(18.dp), scColors().primary)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Bible Translations", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
-                    Text("Included offline — no download needed", fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
+                    Text(ne("Bible Translations", "बाइबल अनुवादहरू"), fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+                    Text(ne("Included offline — no download needed", "अफलाइन समावेश — डाउनलोड आवश्यक छैन"), fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg)
                 }
                 ScChevronRight(Modifier.size(18.dp), scColors().mutedFg)
             }
@@ -294,9 +306,10 @@ SettingsDivider()
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("App Updates", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
+                    Text(ne("App Updates", "एप अपडेटहरू"), fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = scColors().foreground)
                     Text(
-                        if (UpdateCenter.status is com.scriptura.metropulse.update.UpdateStatus.Available) "New version available" else "Current version ${com.scriptura.metropulse.update.BuildInfo.VERSION_NAME}",
+                        if (UpdateCenter.status is com.scriptura.metropulse.update.UpdateStatus.Available) ne("New version available", "नयाँ संस्करण उपलब्ध छ")
+                        else ne("Current version", "हालको संस्करण") + " ${com.scriptura.metropulse.update.BuildInfo.VERSION_NAME}",
                         fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg,
                     )
                 }

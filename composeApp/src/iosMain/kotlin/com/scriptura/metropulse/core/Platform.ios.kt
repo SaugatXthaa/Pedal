@@ -1,5 +1,6 @@
 package com.scriptura.metropulse.core
 
+import androidx.compose.runtime.Composable
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.ObjCSignatureOverride
@@ -64,6 +65,38 @@ actual fun openAppSettings() {
         }
     }
 }
+
+/** Contextual microphone permission request (see commonMain Platform.kt) —
+ *  the AVAudioSession record dialog, fired the moment the tuner user taps
+ *  the mic hint. The callback rides the main queue like every other UIKit
+ *  hand-off here (AVAudioEngine setup must run there). */
+actual fun requestMicPermission(onResult: (Boolean) -> Unit) {
+    runCatching {
+        val session = platform.AVFAudio.AVAudioSession.sharedInstance()
+        when (session.recordPermission) {
+            platform.AVFAudio.AVAudioSessionRecordPermissionGranted ->
+                dispatch_async(dispatch_get_main_queue()) { onResult(true) }
+            platform.AVFAudio.AVAudioSessionRecordPermissionDenied ->
+                dispatch_async(dispatch_get_main_queue()) { onResult(false) }
+            else -> session.requestRecordPermission { granted ->
+                dispatch_async(dispatch_get_main_queue()) {
+                    runCatching { onResult(granted) }
+                }
+            }
+        }
+    }.onFailure { dispatch_async(dispatch_get_main_queue()) { onResult(false) } }
+}
+
+/** Apple forbids programmatic exit — the Home back confirmation is
+ *  Android-only UI, so this stays a no-op on iOS. */
+actual fun exitApp() { /* intentionally empty on iOS */ }
+
+actual val isIosDevice: Boolean = true
+
+/** No system back event exists on iOS — the App root's edge-swipe observer
+ *  provides the gesture instead, so this actual is a no-op. */
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* iOS: none */ }
 
 /* ── app lifecycle watcher (mic release on minimize) ───────────────────── */
 actual fun watchAppLifecycle(onBackground: () -> Unit, onForeground: () -> Unit): () -> Unit {

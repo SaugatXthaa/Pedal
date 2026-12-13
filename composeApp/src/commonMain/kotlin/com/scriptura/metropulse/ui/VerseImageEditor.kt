@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -243,9 +245,11 @@ fun VerseImageEditor(
     ) {
         Box(Modifier.fillMaxSize().background(scColors().background)) {
             Column(Modifier.fillMaxSize()) {
-                // header
+                // header — statusBarsPadding keeps the close button below the
+                // clock/battery (this Dialog renders its own window, so it
+                // does NOT inherit the App root's status-bar padding)
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ScIconButton({ m2, c2 -> ScCloseIcon(m2, c2) }, onClose, size = 34.dp)
@@ -490,13 +494,21 @@ fun VerseImageEditor(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    // breathing room so the last verse row clears the bottom
+                    // action bar while scrolling
+                    Spacer(Modifier.navigationBarsPadding().height(4.dp))
                 }
 
                 // ── bottom actions ──────────────────────────────────────
+                // navigationBarsPadding keeps Download/Share ABOVE the system
+                // nav bar / gesture pill — edge-to-edge Android used to draw
+                // this row BEHIND the nav bar, cutting the buttons in half
+                // (user: "download option not showing / not visible properly")
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .background(scColors().card.copy(alpha = 0.95f))
+                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

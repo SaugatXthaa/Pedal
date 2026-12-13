@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.BIBLE_NEW_TESTAMENT
 import com.scriptura.metropulse.core.BIBLE_OLD_TESTAMENT
 import com.scriptura.metropulse.core.BibleBook
@@ -48,7 +49,7 @@ import com.scriptura.metropulse.ui.glassFillBrush
 
 /* App header — exact port of the web Z6: white rounded logo box (the same
  * /icons/icon-512.png the web renders) that toggles the Bible book sidebar,
- * a "Search Bible..." pill that opens full search, and the gear that opens
+ * a ne("Search Bible...", "बाइबल खोज्नुहोस्…") pill that opens full search, and the gear that opens
  * the Settings screen (web W6). Shown on the Home and Bible tabs, exactly
  * like the web (Z = daily || read). The strip itself is now Liquid Glass:
  * a translucent fill with a specular sheen so content reads through it. */
@@ -104,7 +105,7 @@ fun AppHeader(
         ) {
             ScSearchIcon(Modifier.size(15.dp), scColors().mutedFg)
             Text(
-                "Search Bible...",
+                ne("Search Bible...", "बाइबल खोज्नुहोस्…"),
                 fontFamily = ScBody, fontSize = 14.sp, color = scColors().mutedFg,
                 maxLines = 1,
             )
@@ -236,13 +237,13 @@ private fun SidebarContent(
             Spacer(Modifier.navigationBarsPadding().height(112.dp))
         }
     } else {
-        // web w8 — book list (the "SELECT BOOK" caption is GONE per the user
+        // web w8 — book list (the ne("SELECT BOOK", "पुस्तक छान्नुहोस्") caption is GONE per the user
         // request; OLD TESTAMENT now sits at the very top with no gap above)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
             listOf(
                 // web BookSelector.jsx: section labels follow the bible language
-                (if (nepaliNames) "पुरानो नियम" else "Old Testament") to BIBLE_OLD_TESTAMENT,
-                (if (nepaliNames) "नयाँ नियम" else "New Testament") to BIBLE_NEW_TESTAMENT,
+                (if (nepaliNames) "पुरानो नियम" else ne("Old Testament", "पुरानो करार")) to BIBLE_OLD_TESTAMENT,
+                (if (nepaliNames) "नयाँ नियम" else ne("New Testament", "नयाँ करार")) to BIBLE_NEW_TESTAMENT,
             ).forEach { (label, books) ->
                 Text(
                     label.uppercase(),

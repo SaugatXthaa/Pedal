@@ -42,12 +42,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.MetronomeEngine
+import com.scriptura.metropulse.core.PlatformBackHandler
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.TUNING_FAMILIES
 import com.scriptura.metropulse.core.headDef
 import com.scriptura.metropulse.core.instrument
 import com.scriptura.metropulse.core.noteToFrequency
+import com.scriptura.metropulse.core.openAppSettings
 import com.scriptura.metropulse.core.prettyNote
+import com.scriptura.metropulse.core.requestMicPermission
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.ui.scColors
 import com.scriptura.metropulse.core.splitNote
 import com.scriptura.metropulse.core.tunerColors
@@ -83,6 +87,24 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
      * Bluetooth A2DP (songs silent in BT earbuds, BT disconnecting) and
      * held the route hostage when the user switched to Songs. */
     DisposableEffect(Unit) { onDispose { controller.stop() } }
+
+    /* CONTEXTUAL mic permission (user: tuner "not tuning anything"): the old
+     * flow asked for RECORD_AUDIO exactly once at app launch — a user who
+     * denied that pre-emptive prompt (before ever seeing the tuner) was
+     * stranded forever: every start() failed with "allow it in system
+     * settings" and no dialog ever came again. Now, when the tuner opens
+     * without mic access, the system permission dialog is requested right
+     * here; a grant immediately starts the tuner. A denial keeps the hint
+     * visible — tapping it then opens the app's settings page. */
+    var micAskedFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tunerState.error) {
+        val err = tunerState.error ?: return@LaunchedEffect
+        if (micAskedFor == err) return@LaunchedEffect
+        micAskedFor = err
+        if (!err.contains("settings")) {
+            requestMicPermission { granted -> if (granted) controller.start() }
+        }
+    }
 
     /* MIC ACCESS POLICY (user request): the microphone may run ONLY while the
      * app is in the foreground AND the tuner screen is open. Minimizing the
@@ -120,15 +142,22 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     val statusText = when {
         !tunerState.listening -> ""
         centsNow == null ->
-            manualIdx?.let { idx -> targets.getOrNull(idx)?.let { "Play string " + prettyNote(it.note) } } ?: "Listening…"
-        tunerState.inTune -> "PERFECT"
+            manualIdx?.let { idx -> targets.getOrNull(idx)?.let { "Play string " + prettyNote(it.note) } } ?: ne("Listening…", "सुन्दै…")
+        tunerState.inTune -> ne("PERFECT", "ठीक छ")
         // reference wording: too low (flat) → tighten = PULL UP, too high
         // (sharp) → loosen = PULL DOWN (user replaced "TUNE DOWN")
-        centsNow < 0 -> "PULL UP"
-        else -> "PULL DOWN"
+        centsNow < 0 -> ne("PULL UP", "माथि तान्नुहोस्")
+        else -> ne("PULL DOWN", "तल तान्नुहोस्")
     }
     val dark = scColors().isDark
     val tc = tunerColors(dark)
+
+    // system back gesture closes the full-page heads / instrument picker
+    // first (user: back should behave like the app's own back option)
+    PlatformBackHandler(enabled = pickerOpen || headsOpen) {
+        pickerOpen = false
+        headsOpen = false
+    }
 
     val statusFill = when {
         tunerState.inTune -> tc.statusGood
@@ -144,7 +173,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).height(42.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Tuner", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = tc.titleInk))
+                Text(ne("Tuner", "ट्युनर"), style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = tc.titleInk))
                 Spacer(Modifier.width(12.dp))
                 Box(
                     Modifier
@@ -231,9 +260,10 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
             }
         }
 
-        // floating mic hint (never shifts the layout) — tapping either retries
-        // or, when the permission was permanently denied, opens the system
-        // settings page for this app
+        // floating mic hint (never shifts the layout) — tapping it asks the
+        // OS for the microphone again (the request now fires from the tuner,
+        // not only once at launch); when the permission was permanently
+        // denied it opens the system settings page for this app
         tunerState.error?.let { err ->
             Box(
                 Modifier
@@ -244,9 +274,12 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     .background(Color(0xFFFEF3C7))
                     .clickable {
                         if (err.contains("settings")) {
-                            com.scriptura.metropulse.core.openAppSettings()
+                            openAppSettings()
                         } else {
-                            controller.start()
+                            requestMicPermission { granted ->
+                                if (granted) controller.start()
+                                else openAppSettings()
+                            }
                         }
                     }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -317,7 +350,7 @@ private fun ManualAutoPill(manualActive: Boolean, onManual: () -> Unit, onAuto: 
     // reference IMG_6295: a SMALL centered pill (~174×34pt), not a full-width
     // bar — GlassSegmented's weighted row otherwise stretches to the screen
     GlassSegmented(
-        options = listOf("Manual", "Auto"),
+        options = listOf(ne("Manual", "म्यानुअल"), ne("Auto", "अटो")),
         selected = if (manualActive) 0 else 1,
         onSelect = { if (it == 0) onManual() else onAuto() },
         modifier = Modifier.width(176.dp),
@@ -347,7 +380,7 @@ fun InstrumentPicker(
                 BackArrowIcon(Modifier.size(20.dp), tc.sheetSub)
             }
             Spacer(Modifier.width(10.dp))
-            Text("Select instrument", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tc.sheetText))
+            Text(ne("Select instrument", "बाज छान्नुहोस्"), modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tc.sheetText))
             val count = TUNING_FAMILIES.sumOf { it.heads.size }
             Text("$count heads", style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetHead))
         }

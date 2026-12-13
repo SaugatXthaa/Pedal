@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.audioPreparePlayback
 import com.scriptura.metropulse.core.ScripturaStore
+import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScL10n
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
 import com.scriptura.metropulse.core.scripturaTheme
@@ -157,6 +160,9 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         }
     }
 
+    // system back closes the songs menu sheet first
+    PlatformBackHandler(enabled = showMenu) { showMenu = false }
+
     val q = query.trim().lowercase()
     val filtered = remember(songs, mode, category, artist, q) {
         val byMode: List<SongEntry> = when (mode) {
@@ -171,8 +177,15 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             else -> songs.filter { it.book == category }.sortedBy { it.number ?: Int.MAX_VALUE }
         }
         if (q.isEmpty()) byMode else byMode.filter { s ->
-            s.number?.toString() == q || s.number?.toString()?.contains(q) ?: false ||
-                (s.title ?: "").lowercase().contains(q) || s.artists.any { it.lowercase().contains(q) }
+            // SEARCH = matching TITLES only + song NUMBER (user request: the
+            // old filter also matched ARTISTS, so queries surfaced songs with
+            // completely unrelated titles — "show matching titles only and
+            // number search"). Number matches hit on the exact or partial
+            // number; title matches are a case-insensitive substring.
+            val num = s.number?.toString()
+            val numericQuery = q.any { it.isDigit() }
+            (s.title ?: "").lowercase().contains(q) ||
+                (numericQuery && num != null && num.contains(q))
         }
     }
     val artists = remember(songs) {
@@ -184,9 +197,9 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
     }
 
     val title: String = when (mode) {
-        "all" -> "All Songs"
-        "artist" -> artist ?: "Artists"
-        "other" -> "Other Songs"
+        "all" -> ne("All Songs", "सबै भजनहरू")
+        "artist" -> artist ?: ne("Artists", "कलाकारहरू")
+        "other" -> ne("Other Songs", "अन्य भजनहरू")
         else -> SONG_CATEGORIES.firstOrNull { it.first == category }?.let {
             when (it.first) {
                 "english" -> "English Songs"
@@ -219,7 +232,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             ScTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "Search $totalCount songs...",
+                placeholder = if (ScL10n.nepali) "$totalCount भजन खोज्नुहोस्…" else "Search $totalCount songs...",
                 leading = { m2, c2 -> ScSearchIcon(m2, c2) },
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
@@ -265,7 +278,8 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                 }
             }
             Text(
-                if (mode == "artist" && artist == null) "${artists.size} artists" else "${filtered.size} songs",
+                if (mode == "artist" && artist == null) "${artists.size} " + ne("artists", "कलाकार")
+                else "${filtered.size} " + ne("songs", "भजनहरू"),
                 fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg.copy(alpha = 0.7f),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
@@ -318,7 +332,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                         }
                     }
                 }
-                filtered.isEmpty() -> ScEmptyState({ m2, c2 -> ScSongsIcon(m2, c2) }, "No songs found")
+                filtered.isEmpty() -> ScEmptyState({ m2, c2 -> ScSongsIcon(m2, c2) }, ne("No songs found", "कुनै भजन भेटिएन"))
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(filtered, key = { it.id }) { s ->
                         SongRow(s) { openSong = s }
@@ -332,11 +346,11 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
         if (showMenu) {
             ScSheet(open = true, onDismiss = { showMenu = false }, title = "Songs") {
                 Column(Modifier.padding(horizontal = 12.dp)) {
-                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "English Songs", mode == "category" && category == "english") { mode = "category"; category = "english"; artist = null; query = ""; showMenu = false }
-                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "Tagalog Songs", mode == "category" && category == "tagalog") { mode = "category"; category = "tagalog"; artist = null; query = ""; showMenu = false }
-                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "Bhajan / Chorus", mode == "category" && category != "english" && category != "tagalog") { mode = "category"; if (category == "english" || category == "tagalog") category = "bhajan"; artist = null; query = ""; showMenu = false }
-                    ScSheetRow({ m2, c2 -> ScFriendsIcon(m2, c2) }, "Artists", mode == "artist") { mode = "artist"; artist = null; query = ""; showMenu = false }
-                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, "All Songs", mode == "all") { mode = "all"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, ne("English Songs", "अङ्ग्रेजी भजनहरू"), mode == "category" && category == "english") { mode = "category"; category = "english"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, ne("Tagalog Songs", "टागालोग भजनहरू"), mode == "category" && category == "tagalog") { mode = "category"; category = "tagalog"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, ne("Bhajan / Chorus", "भजन / कोरस"), mode == "category" && category != "english" && category != "tagalog") { mode = "category"; if (category == "english" || category == "tagalog") category = "bhajan"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScFriendsIcon(m2, c2) }, ne("Artists", "कलाकारहरू"), mode == "artist") { mode = "artist"; artist = null; query = ""; showMenu = false }
+                    ScSheetRow({ m2, c2 -> ScSongsIcon(m2, c2) }, ne("All Songs", "सबै भजनहरू"), mode == "all") { mode = "all"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScLyricsIcon(m2, c2) }, "Other Songs", mode == "other") { mode = "other"; artist = null; query = ""; showMenu = false }
                     ScSheetRow({ m2, c2 -> ScRefreshIcon(m2, c2) }, "Reload library", false) {
                         showMenu = false

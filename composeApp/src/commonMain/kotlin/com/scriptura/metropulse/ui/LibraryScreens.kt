@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.Bookmark
+import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.MyNote
 import com.scriptura.metropulse.core.RichNoteSpan
 import com.scriptura.metropulse.core.RichStyle
@@ -424,6 +426,11 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
 
     fun refresh() { notes = store.myNotes() }
 
+    // system back pops the note editor / dialogs like the on-screen back
+    PlatformBackHandler(enabled = editorStack.isNotEmpty()) { editorStack.removeAt(editorStack.lastIndex) }
+    PlatformBackHandler(enabled = editorStack.isEmpty() && confirmDeleteNote != null) { confirmDeleteNote = null }
+    PlatformBackHandler(enabled = editorStack.isEmpty() && menuNote != null) { menuNote = null }
+
     /* ── editor view (stack top) ── */
     if (editorStack.isNotEmpty()) {
         val target = editorStack.last()
@@ -748,7 +755,7 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
                             .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("Cancel", fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
+                        Text(ne("Cancel", "रद्द"), fontFamily = ScBody, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
                     }
                     Box(
                         Modifier

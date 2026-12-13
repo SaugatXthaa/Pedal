@@ -79,6 +79,16 @@ actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): Str
                 out.delete()
                 return@runCatching "Download interrupted — try again."
             }
+            // SIGNATURE GUARD — only an APK signed with THIS app's release key
+            // may ever reach the installer. A tampered/MITM'd download (or a
+            // lookalike file swapped onto the release) is refused here instead
+            // of being offered to the user; package verifiers such as Play
+            // Protect reward this kind of self-check and it protects the
+            // update path against downgrade/injection abuse.
+            if (!apkSignatureMatches(out)) {
+                out.delete()
+                return@runCatching "Downloaded update failed the signature check — try again later."
+            }
             val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updateprovider", out)
             ctx.startActivity(
                 Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
@@ -89,6 +99,21 @@ actual suspend fun performUpdateInstall(releaseUrl: String, apkUrl: String): Str
             null
         }.getOrElse { it.message ?: "Update download failed." }
     }
+
+    /** True when the signing certificate of the APK file at [apk] matches the
+     *  certificate this running app was signed with. Any failure (unreadable
+     *  archive, API quirk) reads as a MISMATCH — the update is refused. */
+    private fun apkSignatureMatches(apk: File): Boolean = runCatching {
+        val ctx = AppContext.get()
+        val pm = ctx.packageManager
+        val installed = @Suppress("DEPRECATION")
+        pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
+        val installedSig = installed.signatures?.firstOrNull() ?: return@runCatching false
+        val archive = @Suppress("DEPRECATION")
+        pm.getPackageArchiveInfo(apk.absolutePath, android.content.pm.PackageManager.GET_SIGNATURES)
+        val archiveSig = archive?.signatures?.firstOrNull() ?: return@runCatching false
+        installedSig.toCharsString() == archiveSig.toCharsString()
+    }.getOrDefault(false)
 
 actual fun openInBrowser(url: String) {
     runCatching {

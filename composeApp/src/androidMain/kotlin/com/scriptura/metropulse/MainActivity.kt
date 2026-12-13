@@ -16,15 +16,21 @@ import androidx.compose.ui.graphics.Color
 /* MainActivity — requests the display's highest refresh mode first, so the UI
  * runs at up to 144 Hz (Compose renders per Choreographer = display rate).
  *
- * Microphone permission is asked exactly ONCE per install: the request fires
- * only when the permission is not granted AND we have never asked before
- * (recorded in prefs, which a reinstall or "clear data" resets). After a
- * grant the system remembers it and we never prompt again; after a denial the
- * tuner shows its settings hint instead of re-prompting. */
+ * Microphone permission: a single pre-emptive ask at launch (so the very
+ * first tuner visit usually just works), PLUS a contextual re-ask — the
+ * launcher is re-usable, so tapping the tuner's mic hint fires the system
+ * dialog again when the user denied the launch prompt (the old "one ask per
+ * install, never again" policy stranded denied users on a permanently dead
+ * tuner). */
 class MainActivity : ComponentActivity() {
 
     private val micPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* one ask per install — no follow-up prompts */ }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            pendingMicCallback?.let { cb ->
+                pendingMicCallback = null
+                try { cb(granted) } catch (_: Exception) {}
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,7 +44,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Ask for RECORD_AUDIO once per install; never re-prompt afterwards. */
+    /** Ask for RECORD_AUDIO once per install at launch; the contextual
+     *  request from the tuner (requestMicNow) can still prompt later. */
     private fun maybeAskForMicrophoneOnce() {
         val alreadyGranted = ContextCompat.checkSelfPermission(
             this, Manifest.permission.RECORD_AUDIO,
@@ -48,6 +55,47 @@ class MainActivity : ComponentActivity() {
         if (prefs.getBoolean(KEY_MIC_ASKED, false)) return
         prefs.edit().putBoolean(KEY_MIC_ASKED, true).apply()
         micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    companion object {
+        private const val PREFS = "metropulse_prefs"
+        private const val KEY_MIC_ASKED = "mic_permission_asked"
+
+        /** Callback the tuner's contextual request is waiting on. */
+        @Volatile
+        private var pendingMicCallback: ((Boolean) -> Unit)? = null
+
+        /** Fires the system permission dialog from the resumed activity and
+         *  delivers the outcome to [onResult]. Safe to call when no activity
+         *  is around (immediately reports false). */
+        fun requestMicNow(onResult: (Boolean) -> Unit) {
+            val activity = currentActivityCompat() ?: run {
+                onResult(false); return
+            }
+            pendingMicCallback = onResult
+            try {
+                activity.micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            } catch (_: Exception) {
+                pendingMicCallback = null
+                onResult(false)
+            }
+        }
+
+        private fun currentActivityCompat(): MainActivity? = instance
+
+        @Volatile
+        var instance: MainActivity? = null
+            private set
+    }
+
+    override fun onStart() {
+        super.onStart()
+        instance = this
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
     }
 
     /** pick the display mode with the highest refresh rate (60/90/120/144 Hz) */
@@ -68,10 +116,5 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             // devices without mode switching simply run at their default rate
         }
-    }
-
-    private companion object {
-        const val PREFS = "metropulse_prefs"
-        const val KEY_MIC_ASKED = "mic_permission_asked"
     }
 }
