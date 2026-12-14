@@ -79,7 +79,13 @@ jobs:
           path: out/*.apk
 
   ios:
-    runs-on: macos-15
+    # macos-13 (Intel): the macos-15 arm64 hosted pool was refusing jobs
+    # ("not acquired by Runner of type hosted even after multiple attempts" —
+    # two consecutive v1.29.0 runs cancelled at the 15-minute acquisition
+    # ceiling on 2026-12-14). The Kotlin/Native compiles target iosArm64 and
+    # cross-compile identically from an x64 host; every tool the job uses
+    # (gradle, security, plutil, codesign, zip) exists on macos-13.
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
 
