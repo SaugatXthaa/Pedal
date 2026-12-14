@@ -590,6 +590,17 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
         com.scriptura.metropulse.core.shareText(header + plain)
     }
 
+    /* BACK GESTURE (user request: back from the lyrics must return to the
+     * songs list at the exact scroll position, never jump to Home): the
+     * gesture walks the detail's own stack first — chord popup → settings
+     * sheet → ⋮ menu → the detail itself — and only then reaches the App
+     * root's handler. The list stays composed underneath the detail, so its
+     * LazyColumn keeps the exact scroll offset and song order on return. */
+    PlatformBackHandler(enabled = true) { onClose() }
+    PlatformBackHandler(enabled = menuOpen) { menuOpen = false }
+    PlatformBackHandler(enabled = showSettings) { showSettings = false }
+    PlatformBackHandler(enabled = tappedChord != null) { tappedChord = null }
+
     Box(Modifier.fillMaxSize().background(scColors().background)) {
         Column(Modifier.fillMaxSize()) {
             // top bar: back / title / ⋮ menu (web wH)

@@ -56,7 +56,11 @@ actual class MicSource actual constructor() {
             val rate = input.outputFormatForBus(0uL).sampleRate.toInt().takeIf { it > 0 } ?: 44100
             if (!tapped) {
                 tapped = true
-                input.installTapOnBus(0uL, 4096u, null) { buf, _ ->
+                // 1024 frames ≈ 23 ms @ 44.1 kHz — the old 4096 tap delivered
+                // pitch data in ~93 ms chunks, adding a visible constant lag
+                // between a pluck and the needle move (GuitarTuna uses small
+                // taps for exactly this reason)
+                input.installTapOnBus(0uL, 1024u, null) { buf, _ ->
                     val b = buf ?: return@installTapOnBus
                     val frames = b.frameLength.toInt()
                     if (frames <= 0) return@installTapOnBus

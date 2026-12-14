@@ -57,6 +57,7 @@ import com.scriptura.metropulse.bible.BibleRepo
 import com.scriptura.metropulse.bible.BibleVerse
 import com.scriptura.metropulse.bible.translation
 import com.scriptura.metropulse.core.trackedFor
+import com.scriptura.metropulse.core.PlatformBackHandler
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
 import com.scriptura.metropulse.core.BIBLE_NEW_TESTAMENT
 import com.scriptura.metropulse.core.BIBLE_OLD_TESTAMENT
@@ -163,6 +164,16 @@ fun BibleScreen(
             chapter = initialChapter
         }
     }
+
+    /* BACK GESTURE (user request: "all back gestures" walk the in-app stack):
+     * the reader closes its own layers first — chapter/verse/translation
+     * dropdowns and the verse options box, then the verse-image editor —
+     * and only then the App root's handler pops the Bible tab to Home. */
+    PlatformBackHandler(enabled = showChapters || showVerses || showTrans || showTrans2 || selectedVerse != 0) {
+        showChapters = false; showVerses = false; showTrans = false; showTrans2 = false
+        selectedVerse = 0
+    }
+    PlatformBackHandler(enabled = imageVerse != null) { imageVerse = null }
 
     // remember the last position — book, chapter AND verse — so reopening the
     // app lands exactly where the user left off
