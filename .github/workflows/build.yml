@@ -79,17 +79,17 @@ jobs:
           path: out/*.apk
 
   ios:
-    # macos-14: the macos-15 arm64 hosted pool refused the runner twice
-    # ("not acquired by Runner of type hosted even after multiple attempts" —
-    # both v1.29.0 runs cancelled at the 15-minute acquisition ceiling,
-    # 2026-12-14; known GitHub incident actions/runner#4833), and macos-13 is
-    # a retired image whose pool no longer assigns. macos-14 is the other
-    # supported arm64 image (distinct generation/pool from macos-15); the
-    # Kotlin/Native compiles target iosArm64 natively on the arm64 host and
-    # every tool the job uses (gradle, security, plutil, codesign, zip)
-    # exists on macos-14. If this pool ever refuses again, macos-15-intel is
-    # the fallback label.
-    runs-on: macos-14
+    # macos-15-intel (x64): on 2026-12-14 the macos-15 arm64 hosted pool
+    # refused the runner twice ("not acquired by Runner of type hosted even
+    # after multiple attempts" — both v1.29.0 runs cancelled at the
+    # 15-minute acquisition ceiling; known GitHub incident
+    # actions/runner#4833), macos-13 is a retired image, and macos-14
+    # answered "configuration ... not supported" for this repository.
+    # macos-15-intel is the live x64 label with its own (smaller-demand)
+    # pool; Kotlin/Native 2.0.21 supports macOS x64 hosts and cross-compiles
+    # iosArm64 identically. Every tool the job uses (gradle, security,
+    # plutil, codesign, zip) exists on the image.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
