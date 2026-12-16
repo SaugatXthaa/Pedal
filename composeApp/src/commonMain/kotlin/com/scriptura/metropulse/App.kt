@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.scriptura.metropulse.audio.MetronomeEngine
-import com.scriptura.metropulse.audio.MicSource
+import com.scriptura.metropulse.audio.AudioCapture
 import com.scriptura.metropulse.audio.AudioBible
 import com.scriptura.metropulse.bible.translation
 import com.scriptura.metropulse.core.BIBLE_ALL_BOOKS
@@ -116,8 +116,8 @@ fun App() {
      * The lazy delegates construct the engine/mic on first access, which only
      * happens when the Guitar (tuner / metronome) tab actually opens. */
     val engine by remember { lazy { MetronomeEngine() } }
-    val mic by remember { lazy { MicSource() } }
-    val tunerController = remember { TunerController(mic) }
+    val tunerCapture by remember { lazy { AudioCapture() } }
+    val tunerController = remember { TunerController(tunerCapture) }
     val settings = remember { SettingsStore() }
     val store = remember { ScripturaStore(settings) }
     val scope = rememberCoroutineScope()

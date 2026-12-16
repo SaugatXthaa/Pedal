@@ -1,8 +1,14 @@
 package com.scriptura.metropulse.tuner
 
-import com.scriptura.metropulse.audio.MicSource
+import com.scriptura.metropulse.audio.AudioCapture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -22,45 +28,43 @@ private fun fx(v: Double, digits: Int): String {
     return s
 }
 
-/* Tuner brain — RECREATED for GuitarTuna-cadence response (v1.29.0).
+/* Tuner brain — DSP CORE REBUILT on the tuner DSP spec engine (v1.30.0).
  *
- * WHY: the old engine hid the needle behind a pin→lock ladder (3 stable
- * frames to pin + 6 more frames to lock ≈ 300-330 ms of dead time before
- * the needle moved at all), smoothed with a 0.7/0.3 EMA on top, and
- * re-armed the whole ladder after EVERY peg turn that moved the pitch
- * >25 cents (i.e. every twist of the peg froze the gauge for another
- * ~300 ms). A sustained-sound release also imposed an 800 ms cooldown
- * during which even genuine plucks were dropped. The user experienced
- * exactly that: "response too slow, tune up/down shows too slow, not
- * tuning as it should" — and iOS felt the same because the ladder was
- * common code. The gates (which keep bus/engines/speech out) stay; the
- * LATENCY does not:
+ * The v1.29.0 controller already removed the pin→lock ladder, but its
+ * detection core still ran the old conditioned pipeline: mic floats were
+ * high-passed/low-passed + decimated to 22050 Hz and searched with a YIN
+ * whose fast window (2048 @ 22050, maxLag 1024) could NOT see the period of
+ * a true bass E1 (1070 samples @ 44100) — that is why the old code needed
+ * the long-window fallback + the spectral subharmonic ladder to pull bass
+ * readings down from aliased harmonics. This rebuild replaces that whole
+ * stack with the spec'd engine:
  *
- *   - mic chunks are filtered + decimated by PitchPipeline and kept in a
- *     rolling 4096-sample window (~186 ms at 22050 Hz — bass B0 = 30.87 Hz
- *     needs 5+ periods), YIN runs on the newest 2048 (~93 ms, fast
- *     response) with the 4096 window as the bass fallback and the
- *     subharmonic ladder for aliased bass fundamentals (unchanged);
- *   - every ~25 ms a frame is ACCEPTED only when it passes every gate:
- *       1. rms > 0.01        (silence floor, web parity)
- *       2. clarity ≥ 0.42    (plucked strings 0.9+, noise lower)
- *       3. freq inside the tuning's gate (±300 cents; MANUAL peg mode
- *          accepts the full detector range)
- *       4. harmonic peaks + string-like spectral profile (rejects engine
- *          drones and vowel formants)
- *   - the FIRST accepted frame moves the needle. No pin, no lock, no
- *     streak-to-arm: smoothing snaps on a real move (>SNAP_CENTS = new
- *     pluck or a peg turn) and applies a half-life-1-frame EMA on jitter,
- *     so the needle rides the peg in real time (GuitarTuna feel) while
- *     crowd jitter still averages out;
- *   - PERFECT lights when |cents| ≤ 3 immediately or ≤ 5 for 2 consecutive
- *     frames (~50 ms) instead of the old 9-frame (~300 ms) streak;
- *   - when sound stops the gauge holds ~300 ms, then relaxes to idle;
- *     a transient bad frame (one clarity dip) is absorbed — only 4
- *     consecutive rejects end the reading.
+ *   AudioCapture (platform PCM16 source, spec AudioChunkSource)
+ *     → RingBuffer (accumulates mic chunks, newest-4096 sliding window)
+ *       → TunerEngine.process(window, sampleRate)
+ *           · YIN Steps 1–7 on the RAW 4096-sample PCM16 window @ device rate
+ *             (maxLag = rate/30 = 1470 @ 44100 — sees E1's true period, so
+ *             no decimation, no fallback window, no subharmonic ladder)
+ *           · matching against the active preset (min |cents| ≤ 50,
+ *             manual-tap tie-break, calibration-scaled targets)
+ *       → TuningResult per frame
  *
- * UI state is published through a StateFlow at the detection cadence
- * (~40 Hz); the gauge redraws only its draw phase, so this is cheap. */
+ * Everything the UI contract and the user validated in v1.29 stays:
+ *   - mic chunks stream through the same acceptance gates (rms floor,
+ *     confidence/clarity floor, ±300-cent range gate, harmonic-peak +
+ *     string-profile checks for engine drones/speech) — now fed by
+ *     TuningResult instead of the old pipeline's PitchResult;
+ *   - ~25 ms detection cadence, first accepted frame moves the needle, snap
+ *     smoothing (real moves snap, jitter EMA), PERFECT at |cents| ≤ 3
+ *     immediately / ≤ 5 for 2 frames, ~300 ms hold after sound stops,
+ *     4-consecutive-reject release;
+ *   - TunerState + start/stop/resetForNewTargets + targetFreqs/manualIdx —
+ *     TunerScreen (UI) is untouched.
+ *
+ * Latency win on top of v1.29: the iOS render tap no longer runs DSP inside
+ * the audio callback (it only converts Float32→PCM16 and queues); the whole
+ * analysis runs on Dispatchers.IO off the render thread.
+ */
 
 data class TunerState(
     val listening: Boolean = false,
@@ -71,38 +75,53 @@ data class TunerState(
     val error: String? = null,
 )
 
-class TunerController(private val mic: MicSource) {
+class TunerController(private val capture: AudioCapture) {
 
     private val _state = MutableStateFlow(TunerState())
     val state: StateFlow<TunerState> = _state
 
     /** target frequencies for the current tuning, index-aligned with the pegs */
     var targetFreqs: List<Double> = emptyList()
+        set(value) {
+            if (value == field) return
+            field = value
+            rebuildEngine()
+        }
+
     /** locked string (peg tap) or null for AUTO */
     var manualIdx: Int? = null
+        set(value) {
+            if (value == field) return
+            field = value
+            engine?.manualStringIndex = value
+        }
 
-    /** clarity gate — plucked strings score ≥0.9; speech/crowd/rain score lower */
-    var clarityMin: Double = CLARITY_MIN
+    /** confidence gate — plucked strings score ≥0.9; speech/crowd/rain lower */
+    var confidenceMin: Double = CONFIDENCE_MIN
 
-    // cadence knobs — the JVM verification harness sets detectEveryMs to 0
+    // cadence knobs — the verification harness sets detectEveryMs to 0
     // to run offline
     internal var detectEveryMs: Long = 25
     internal var holdMs: Long = HOLD_MS
     /** verification hook — null in production */
     internal var trace: ((String) -> Unit)? = null
 
-    // analysis window (decimated samples)
-    private var window = FloatArray(WINDOW_DEC)
-    private var windowFill = 0
+    /** the spec DSP engine; its preset mirrors the UI's target frequencies */
+    private var engine: TunerEngine? = null
+    private var builtForFreqs: List<Double> = emptyList()
 
-    private var pipeline: PitchPipeline? = null
-    private var pipelineRate = 0
+    /** newest-4096 sliding window assembled from mic chunks (spec RingBuffer) */
+    private val ring = RingBuffer(RingBuffer.DEFAULT_SIZE)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var analysisJob: Job? = null
+
+    @Volatile private var running = false
 
     private var smoothCents: Double? = null
     private var lastDetect = TimeSource.Monotonic.markNow()
     private var lastAccepted = TimeSource.Monotonic.markNow()
     private var hadFreq = false
-    private var running = false
     /** consecutive rejected frames — a reading survives short blips */
     private var rejectStreak = 0
     /** consecutive frames within ±5 cents — arms PERFECT after 2 (~50 ms) */
@@ -128,25 +147,61 @@ class TunerController(private val mic: MicSource) {
     }
 
     init {
-        mic.onFrame = { frame, rate -> onMicFrame(frame, rate) }
+        capture.onError = { msg ->
+            _state.value = _state.value.copy(listening = false, error = msg)
+        }
+    }
+
+    /* mirror the UI's target frequencies into the engine's live preset */
+    private fun rebuildEngine() {
+        val freqs = targetFreqs
+        if (freqs.isEmpty()) return
+        if (freqs == builtForFreqs) return
+        builtForFreqs = freqs
+        // note names from the exact ET frequencies the UI computed
+        val strings = freqs.map { NoteMath.noteWithOctave(NoteMath.nearestMidi(it)) }
+        val preset = TuningPreset(
+            id = "live",
+            name = "Live targets",
+            instrument = inferInstrument(freqs),
+            strings = strings,
+        )
+        val e = engine
+        if (e == null) {
+            engine = TunerEngine(preset)
+        } else {
+            e.preset = preset // mid-stream target switch — next window uses it
+        }
+        engine?.manualStringIndex = manualIdx
+    }
+
+    /* metadata only (matching runs on the actual string frequencies) */
+    private fun inferInstrument(freqs: List<Double>): Instrument = when (freqs.size) {
+        4 -> if (freqs.min() >= UKULELE_MIN_HZ) Instrument.UKULELE else Instrument.BASS_4
+        7 -> Instrument.GUITAR_7
+        else -> Instrument.GUITAR_6
     }
 
     fun start() {
         if (running) return
-        val ok = mic.start { msg ->
+        val ok = capture.start { msg ->
             _state.value = _state.value.copy(listening = false, error = msg)
         }
         if (ok) {
             running = true
             resetAnalysis()
             _state.value = _state.value.copy(listening = true, error = null)
+            analysisJob?.cancel()
+            analysisJob = scope.launch { analysisLoop() }
         }
     }
 
     fun stop() {
         if (!running) return
         running = false
-        mic.stop()
+        capture.stop()
+        analysisJob?.cancel()
+        analysisJob = null
         _state.value = _state.value.copy(
             listening = false, detectedFreq = null, cents = null, targetIdx = null, inTune = false,
         )
@@ -158,72 +213,84 @@ class TunerController(private val mic: MicSource) {
     }
 
     private fun resetAnalysis() {
-        pipeline = null
-        pipelineRate = 0
-        windowFill = 0
+        ring.reset()
         smoothCents = null
         hadFreq = false
         rejectStreak = 0
         inTuneStreak = 0
+        if (engine == null && targetFreqs.isNotEmpty()) rebuildEngine()
+        if (engine == null) engine = TunerEngine(TuningPresets.DEFAULT)
     }
 
-    private fun onMicFrame(frame: FloatArray, rate: Int) {
-        if (rate <= 0 || frame.isEmpty()) return
-        // (re)create the conditioning pipeline when the session/rate changes
-        if (pipeline == null || pipelineRate != rate) {
-            pipeline = PitchPipeline(rate)
-            pipelineRate = rate
-            windowFill = 0
+    /* THE ANALYSIS LOOP — the spec's usage pattern verbatim:
+     * read chunks → ring.write → windows → engine.process → TuningResult */
+    private suspend fun analysisLoop() {
+        val chunk = ShortArray(CHUNK_SAMPLES)
+        while (running) {
+            val n = capture.read(chunk)
+            if (n < 0) break           // capture ended/failed
+            if (n == 0) continue
+            val windows = ring.write(chunk, 0, n)
+            repeat(windows) {
+                if (!running) return
+                val window = ring.readWindow()
+                val eng = engine ?: return@repeat
+                val result = eng.process(window, capture.sampleRate)
+                handle(result, window, capture.sampleRate)
+            }
         }
-        val dec = pipeline!!.process(frame)
-        appendWindow(dec)
-        if (windowFill < FAST_WINDOW) return
+    }
 
-        if (lastDetect.elapsedNow().inWholeMilliseconds < detectEveryMs) return
+    private fun onFrameAccepted(result: TuningResult) {
+        hadFreq = true
+        rejectStreak = 0
+        lastAccepted = TimeSource.Monotonic.markNow()
+        val targets = targetFreqs
+        if (targets.isEmpty()) return
+        val freq = result.freq
+        val idx = manualIdx?.takeIf { it < targets.size }
+            ?: result.stringIndex.takeIf { it >= 0 && it < targets.size }
+            ?: nearestString(freq, targets)
+        val tf = targets.getOrNull(idx) ?: return
+        val rawCents = centsBetween(freq, tf)
+        // GUITARTUNA-CADENCE SMOOTHING: a real move (new pluck, a peg
+        // turn) SNAPS — no ladder to re-arm; jitter gets a light
+        // half-life-1-frame EMA. The needle follows the peg live.
+        smoothCents = when {
+            smoothCents == null -> rawCents
+            abs(rawCents - smoothCents!!) > SNAP_CENTS -> rawCents
+            else -> smoothCents!! * 0.5 + rawCents * 0.5
+        }
+        inTuneStreak = if (abs(rawCents) <= 5.0) inTuneStreak + 1 else 0
+        publish(freq, idx)
+    }
+
+    private fun handle(result: TuningResult, window: ShortArray, rate: Int) {
+        // detection cadence (harness sets 0 to run offline)
+        if (detectEveryMs > 0 && lastDetect.elapsedNow().inWholeMilliseconds < detectEveryMs) return
         lastDetect = TimeSource.Monotonic.markNow()
-
-        val result = detect()
-        val now = TimeSource.Monotonic.markNow()
 
         var acceptedFreq: Double? = null
         val tr = trace
-        if (result != null && result.rms > RMS_FLOOR && result.clarity >= clarityMin) {
+        if (result.freq > 0.0 && result.rms > RMS_FLOOR && result.confidence >= confidenceMin) {
             val (gateLo, gateHi) = gateRange()
             if (result.freq in gateLo..gateHi) {
                 // engine-drone rejection: in the bass band a genuine string
                 // shows clear spectral peaks at 2f and 3f above the local
                 // noise floor; a motor drone buried in rumble does not
                 val f = result.freq
-                val buf = if (windowFill >= WINDOW_DEC) window
-                          else window.copyOfRange(0, windowFill)
-                if ((f >= HARMONIC_CHECK_HZ || hasHarmonicPeaks(buf, pipelineRate / 2, f)) &&
-                    hasStringProfile(buf, pipelineRate / 2, f)
+                val buf = FloatArray(window.size) { window[it] / 32768f }
+                if ((f >= HARMONIC_CHECK_HZ || hasHarmonicPeaks(buf, rate, f)) &&
+                    hasStringProfile(buf, rate, f)
                 ) acceptedFreq = f
                 else tr?.invoke("REJECT peaks/profile f=${fx(f, 1)}")
             } else tr?.invoke("REJECT range f=${fx(result.freq, 1)} gate=$gateLo..$gateHi")
-        } else if (result != null) {
-            tr?.invoke("REJECT rms/clarity f=${fx(result.freq, 1)} rms=${fx(result.rms, 3)} cl=${fx(result.clarity, 2)}")
+        } else if (result.freq > 0.0) {
+            tr?.invoke("REJECT rms/confidence f=${fx(result.freq, 1)} rms=${fx(result.rms, 3)} cf=${fx(result.confidence, 2)}")
         } else tr?.invoke("REJECT null/silence")
 
         if (acceptedFreq != null) {
-            hadFreq = true
-            rejectStreak = 0
-            lastAccepted = now
-            val targets = targetFreqs
-            if (targets.isEmpty()) return
-            val idx = manualIdx?.takeIf { it < targets.size } ?: nearestString(acceptedFreq, targets)
-            val tf = targets.getOrNull(idx) ?: return
-            val rawCents = centsBetween(acceptedFreq, tf)
-            // GUITARTUNA-CADENCE SMOOTHING: a real move (new pluck, a peg
-            // turn) SNAPS — no ladder to re-arm; jitter gets a light
-            // half-life-1-frame EMA. The needle follows the peg live.
-            smoothCents = when {
-                smoothCents == null -> rawCents
-                abs(rawCents - smoothCents!!) > SNAP_CENTS -> rawCents
-                else -> smoothCents!! * 0.5 + rawCents * 0.5
-            }
-            inTuneStreak = if (abs(rawCents) <= 5.0) inTuneStreak + 1 else 0
-            publish(acceptedFreq, idx)
+            onFrameAccepted(result.copy(freq = acceptedFreq))
         } else {
             // rejected or silent. A SINGLE bad frame (one clarity dip in a
             // ringing string, one AGC hiccup) is absorbed: the reading holds
@@ -265,43 +332,6 @@ class TunerController(private val mic: MicSource) {
         )
     }
 
-    /* Fast YIN on the newest 2048 samples; when that is weak or silent in the
-     * bass band, the full 4096 window (5+ periods of B0) is searched too.
-     * Finally the spectral subharmonic ladder pulls bass readings down from
-     * aliased harmonics (E1 H2 = 82.4 Hz → E1 = 41.2 Hz, B0 H2 = 61.7 Hz →
-     * B0 = 30.87 Hz ...) onto the true fundamental. */
-    private fun detect(): PitchResult? {
-        val rate = pipelineRate / 2
-        val fast = window.copyOfRange(maxOf(0, windowFill - FAST_WINDOW), windowFill)
-        var res = yinDetect(fast, rate, fMinHz = 30.0, fMaxHz = 1000.0)
-        if (windowFill >= WINDOW_DEC && (res == null || res.freq < 64.0)) {
-            val longRes = yinDetect(window, rate, fMinHz = 26.0, fMaxHz = 62.0)
-            if (longRes != null && (res == null || longRes.clarity > res.clarity + 0.03)) {
-                res = longRes
-            }
-        }
-        res ?: return null
-        val full = if (windowFill >= WINDOW_DEC) window
-                   else window.copyOfRange(0, windowFill)
-        var freq = res.freq
-        var shifts = 0
-        while (shifts < 3) {
-            val probe = freq / 2.0
-            if (probe < 24.0) break
-            // a true aliased harmonic always sits BELOW its own fundamental
-            // in energy (H1 > H2 > H3 ...): the sub-octave probe must both
-            // stand clear of the local noise floor AND carry more energy
-            // than the candidate itself, otherwise it is just noise
-            if (harmonicPeakRatio(full, rate, probe) >= SUBHARMONIC_PEAK_RATIO &&
-                goertzelPower(full, rate, probe) > goertzelPower(full, rate, freq)
-            ) {
-                freq = probe
-                shifts++
-            } else break
-        }
-        return if (freq < res.freq * 0.99) res.copy(freq = freq) else res
-    }
-
     private fun nearestString(freq: Double, targets: List<Double>): Int {
         var closest = 0
         var minDiff = Double.MAX_VALUE
@@ -312,35 +342,14 @@ class TunerController(private val mic: MicSource) {
         return closest
     }
 
-    private fun appendWindow(chunk: FloatArray) {
-        val n = chunk.size
-        if (n >= WINDOW_DEC) {
-            chunk.copyInto(window, 0, n - WINDOW_DEC, n)
-            windowFill = WINDOW_DEC
-            return
-        }
-        val keep = WINDOW_DEC - n
-        if (windowFill >= WINDOW_DEC) {
-            // full: drop the oldest n samples, append the chunk
-            window.copyInto(window, 0, n, WINDOW_DEC)
-        } else if (windowFill > keep) {
-            // partially filled but over capacity: keep the newest `keep`
-            window.copyInto(window, 0, windowFill - keep, windowFill)
-            windowFill = keep
-        }
-        chunk.copyInto(window, minOf(windowFill, keep), 0, n)
-        windowFill = minOf(WINDOW_DEC, windowFill + n)
-    }
-
     companion object {
-        const val WINDOW_DEC = 4096          // ~186 ms at 22050 Hz (bass band)
-        const val FAST_WINDOW = 2048         // ~93 ms fast window (≥60 Hz)
-        const val CLARITY_MIN = 0.42         // tuned on the verification corpus
-        const val RMS_FLOOR = 0.01           // web parity (autoCorrelate gate)
-        const val FREQ_MIN = 26.0            // just under B0 = 30.87 Hz
-        const val FREQ_MAX = 1050.0          // fretted/harmonic headroom
-        const val HOLD_MS = 300L             // keep last reading this long
-        const val HARMONIC_CHECK_HZ = 55.0   // engine-drone region (E1/B0 strings)
+        const val CHUNK_SAMPLES = 1024        // mic chunk → ring (≈23 ms @ 44100)
+        const val CONFIDENCE_MIN = 0.42       // tuned on the verification corpus
+        const val RMS_FLOOR = 0.01            // web parity (autoCorrelate gate)
+        const val FREQ_MIN = 26.0             // just under B0 = 30.87 Hz
+        const val FREQ_MAX = 1050.0           // fretted/harmonic headroom
+        const val HOLD_MS = 300L              // keep last reading this long
+        const val HARMONIC_CHECK_HZ = 55.0    // engine-drone region (E1/B0 strings)
         /** jitter above this many cents is a REAL move (new pluck / peg
          *  turn) — the needle snaps to it instead of easing */
         const val SNAP_CENTS = 8.0
@@ -352,5 +361,7 @@ class TunerController(private val mic: MicSource) {
          *  keep road/engine rumble out */
         @Suppress("MemberVisibilityCanBePrivate")
         const val GATE_CENTS_SCALE = 0.8408964152537145
+        /** 4-string tunings at or above this lowest target are ukulele */
+        const val UKULELE_MIN_HZ = 260.0
     }
 }

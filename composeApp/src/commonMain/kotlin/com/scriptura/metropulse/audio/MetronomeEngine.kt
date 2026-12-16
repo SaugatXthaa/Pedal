@@ -35,13 +35,3 @@ expect class MetronomeEngine() {
      *  "uke"), at the note's exact frequency, with natural decay */
     fun playReferenceTone(freqHz: Double, timbre: String = "guitar")
 }
-
-/* Microphone capture for the tuner. Frames are mono float PCM, delivered on
- * a background thread together with the actual sample rate. */
-expect class MicSource() {
-    val running: Boolean
-    var onFrame: ((FloatArray, Int) -> Unit)?
-    /** returns false when the platform denies/needs mic permission */
-    fun start(onError: (String) -> Unit): Boolean
-    fun stop()
-}

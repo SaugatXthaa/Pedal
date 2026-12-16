@@ -45,7 +45,7 @@ import kotlin.concurrent.Volatile
  *  - The session is activated on demand and NEVER deactivated in the
  *    middle of app usage — no more dropped BT links on tab switches.
  *  - Route-change and engine-configuration notifications are broadcast to
- *    registered watchers (MicSource re-taps + restarts its engine,
+ *    registered watchers (AudioCapture re-taps + restarts its engine,
  *    MetronomeEngine restarts its engine), so plugging/unplugging
  *    earphones mid-session keeps everything working. */
 

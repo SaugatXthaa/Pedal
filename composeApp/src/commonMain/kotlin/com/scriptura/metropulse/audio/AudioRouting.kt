@@ -22,7 +22,7 @@ package com.scriptura.metropulse.audio
  *
  * Android: no-ops — AudioTrack / AudioRecord / MediaPlayer follow the
  * system's automatic routing (wired headsets, BT, speaker); the Android
- * MicSource registers its own AudioDeviceCallback to survive route
+ * AudioCapture registers its own AudioDeviceCallback to survive route
  * changes. */
 expect fun audioPreparePlayback()
 expect fun audioBeginRecording()
