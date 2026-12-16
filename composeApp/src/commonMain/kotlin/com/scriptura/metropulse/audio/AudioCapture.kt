@@ -12,7 +12,7 @@ import com.scriptura.metropulse.tuner.AudioChunkSource
  *   iOS:     AVAudioEngine tapping the input node — the render callback
  *            converts Float32 → PCM16 and pushes into an internal ring that
  *            read() drains, so the heavy YIN analysis runs OFF the render
- *            thread (on Dispatchers.IO in TunerController).
+ *            thread (on Dispatchers.Default in TunerController).
  *
  * CONSTRUCTION IS CHEAP BY DESIGN: the constructor allocates nothing native
  * (audio hardware is only touched from start()) — this preserves the app's

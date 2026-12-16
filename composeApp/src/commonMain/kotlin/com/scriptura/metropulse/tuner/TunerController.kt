@@ -63,7 +63,7 @@ private fun fx(v: Double, digits: Int): String {
  *
  * Latency win on top of v1.29: the iOS render tap no longer runs DSP inside
  * the audio callback (it only converts Float32→PCM16 and queues); the whole
- * analysis runs on Dispatchers.IO off the render thread.
+ * analysis runs on Dispatchers.Default off the render thread.
  */
 
 data class TunerState(
@@ -113,7 +113,11 @@ class TunerController(private val capture: AudioCapture) {
     /** newest-4096 sliding window assembled from mic chunks (spec RingBuffer) */
     private val ring = RingBuffer(RingBuffer.DEFAULT_SIZE)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /* Dispatchers.Default (NOT IO — Dispatchers.IO is internal in the
+     * coroutines Native artifact): the analysis loop wakes per mic chunk
+     * (~23 ms) and occupies one Default pool thread for that span, the same
+     * duty cycle the old render-thread pipeline had. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var analysisJob: Job? = null
 
     @Volatile private var running = false

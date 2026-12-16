@@ -19,7 +19,7 @@ import platform.posix.usleep
  * A dedicated AVAudioEngine taps the input node; the render callback converts
  * Float32 → PCM16 (spec: "convert to ShortArray before passing to YIN") and
  * pushes the shorts into a lock-free SPSC ring. read() drains that ring on
- * the tuner's analysis thread (Dispatchers.IO), so NO YIN work ever runs on
+ * the tuner's analysis thread (Dispatchers.Default), so NO YIN work ever runs on
  * the audio render thread — the previous MicSource ran the whole pitch
  * pipeline inside the tap, which is where latency and audio glitches came
  * from. Mic permission UX and earphone/Bluetooth resilience are carried over
@@ -86,7 +86,7 @@ actual class AudioCapture actual constructor() : AudioChunkSource {
                         var v = ch[i] * 32767.0f
                         if (v > 32767.0f) v = 32767.0f
                         if (v < -32768.0f) v = -32768.0f
-                        ring[(writeIdx % RING_CAP).toInt()] = v.toShort()
+                        ring[(writeIdx % RING_CAP).toInt()] = v.toInt().toShort()
                         writeIdx++
                     }
                 }
