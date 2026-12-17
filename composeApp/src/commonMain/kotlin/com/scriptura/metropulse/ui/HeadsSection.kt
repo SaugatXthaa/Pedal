@@ -66,14 +66,15 @@ import kotlin.math.sin
  * simply scaled by 1/visible-height-fraction so the labels keep sitting
  * exactly on the artwork's own tuner pegs. Values = visible height as a
  * fraction of the decoded artwork's full height (alpha-channel measured);
- * the Gibson guitar/bass artworks fill their canvas → default 1.0. */
+ * the Gibson guitar/bass artworks fill their canvas → default 1.0.
+ *
+ * The ukulele / 7-string / 12-string now use the traced reference headstock
+ * pack (headstocks.zip): tightly-cropped SVG renders that fill their canvas
+ * edge-to-edge (visible fraction 1.0, no dead margins), so they need no
+ * visible-fraction scaling and no side insets — the default 1.0 / 0.0 pair
+ * of the Gibson artworks is exactly right for them too. */
 private val ART_VIS_H: Map<String, Double> = mapOf(
-    "head_electric7" to 0.8500,   // 7-string guitar (top 15% of canvas empty)
     "head_modern5" to 0.8821,     // bass 5-string (top ~12% empty)
-    "head_ukulele" to 0.9911,     // ukulele (top ~1% empty)
-    // the 12-string now uses the PRE-CROPPED head_black12_vis artwork (its
-    // visible sub-rect only) — it fills its canvas like the Gibson artworks,
-    // so it needs no visible-fraction scaling at all
 )
 
 /* The calibrated side string-label size (dp) of the 6-string guitar tuner —
@@ -94,31 +95,26 @@ private const val REFERENCE_VIS_H = 435.0
 /* CROP-TO-VISIBLE artworks — none anymore. The old approach clipped and
  * offset the FULL 12-string canvas inside a visible-sized box at render time,
  * which on some devices produced the broken zoomed/side-cropped headstock the
- * user reported ("ours is fully messed up and broken"). The 12-string now
- * ships a PRE-CROPPED artwork (head_black12_vis — the visible headstock
- * extracted once, at build-data level) and renders through the EXACT same
- * path as the 6-string Gibson artworks: one box, one Image, no offsets, no
- * clipping — the geometry cannot drift anymore. */
+ * user reported ("ours is fully messed up and broken"). The ukulele /
+ * 7-string / 12-string now ship the traced reference headstock pack as
+ * tightly-cropped base images (head_ukulele_base / head_electric7_base /
+ * head_black12_base) that render through the EXACT same path as the 6-string
+ * Gibson artworks: one box, one Image, no offsets, no clipping — the geometry
+ * cannot drift anymore. */
 private val CROP_TO_VISIBLE: Set<String> = emptySet()
 
 /* Transparent side margins of each headstock artwork, (left, right) as
  * fractions of the image WIDTH (measured from the decoded artwork's alpha
  * channel). The Gibson guitar/bass artwork fills its canvas edge-to-edge —
  * that is why the 6-string (and 4-string bass) labels already sit at the
- * perfect distance from the visible headstock. The web headstock images
- * (electric7 / black12 / modern5 / ukulele) carry wide dead margins which
- * pushed THEIR labels far off the head. Labels are pulled in by exactly this
- * margin, so every instrument's labels sit the SAME 9dp from the visible
- * headstock edge as the 6-string guitar (user: "move closer strings label
- * same to same like 6 strings guitar tuner labels. Don't break the 6strings
- * guitar labels"). */
+ * perfect distance from the visible headstock. The traced reference pack
+ * (ukulele / 7-string / 12-string) is cropped to the artwork bounds, so its
+ * labels sit the same 9dp from the visible headstock edge with no inset at
+ * all. Only the web-sourced bass-5 artwork keeps its measured margin. */
 private val ART_SIDE_INSET: Map<String, Pair<Double, Double>> = mapOf(
     "gibson_guitar_base" to (0.0 to 0.0),
     "gibson_bass_base" to (0.0 to 0.0),
-    "head_black12_vis" to (0.0 to 0.0),   // pre-cropped: no dead margins left
-    "head_electric7" to (0.2241 to 0.2265),
     "head_modern5" to (0.1290 to 0.1290),
-    "head_ukulele" to (0.0791 to 0.0767),
 )
 
 private const val GCX = 180.0
@@ -326,11 +322,27 @@ private fun noteLetter(n: String): String =
 fun headArtKey(instKey: String): String? = when (instKey) {
     "guitar6" -> "gibson_guitar_base"
     "bass4" -> "gibson_bass_base"
-    // 12-string: the PRE-CROPPED visible headstock (see CROP_TO_VISIBLE) —
-    // renders through the same path as the Gibson artworks, labels measured
-    // on the artwork's own pegs
-    "guitar12" -> "head_black12_vis"
-    else -> "head_" + instrument(instKey).head
+    else -> {
+        val h = instrument(instKey).head
+        // ukulele / 7-string / 12-string use the traced reference pack's
+        // tightly-cropped base image; older single images (bass-5) keep their key
+        val base = "head_${h}_base"
+        if (HeadImages.has(base)) base else "head_$h"
+    }
+}
+
+/** highlight overlay for one string (0-based target index): the selected
+ *  string, its tuner button and its key turn white — the same overlay
+ *  mechanism as the gibson guitar/bass packs. The gibson packs are 0-based
+ *  ("_0" = first string); the traced reference pack uses the reference
+ *  naming "_1.._n" (1-based string number, low→high across the nut). */
+private fun headOverlayKey(instKey: String, i: Int): String? = when (instKey) {
+    "guitar6" -> "gibson_guitar_$i".takeIf { HeadImages.has(it) }
+    "bass4" -> "gibson_bass_$i".takeIf { HeadImages.has(it) }
+    else -> {
+        val h = instrument(instKey).head
+        listOf("head_${h}_${i + 1}", "head_${h}_$i").firstOrNull { HeadImages.has(it) }
+    }
 }
 
 /* ── guitar heads section: artwork + side string pegs, NO box outline ───── */
@@ -500,17 +512,16 @@ fun HeadsSection(
             } else if (bmp != null) {
                 Box(Modifier.requiredHeight(effArtH.dp).requiredWidth(artW.dp)) {
                     Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    if (instKey == "guitar6" || instKey == "bass4") {
-                        val prefix = if (instKey == "guitar6") "gibson_guitar_" else "gibson_bass_"
-                        targets.indices.forEach { i ->
-                            val ov = HeadImages.bitmap(prefix + i)
-                            if (ov != null) {
-                                Image(
-                                    ov, null,
-                                    Modifier.fillMaxSize().alpha(if (showIdx == i) 1f else 0f),
-                                    contentScale = ContentScale.Fit,
-                                )
-                            }
+                    // per-string highlight overlays (string + tuner + key turn
+                    // white) — gibson guitar/bass AND the traced reference pack
+                    targets.indices.forEach { i ->
+                        val ov = headOverlayKey(instKey, i)?.let { HeadImages.bitmap(it) }
+                        if (ov != null) {
+                            Image(
+                                ov, null,
+                                Modifier.fillMaxSize().alpha(if (showIdx == i) 1f else 0f),
+                                contentScale = ContentScale.Fit,
+                            )
                         }
                     }
                 }
