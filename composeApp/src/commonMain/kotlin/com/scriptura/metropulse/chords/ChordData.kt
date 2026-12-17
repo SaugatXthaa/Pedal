@@ -152,9 +152,11 @@ object ChordLibrary {
 
     fun load(instId: String, root: String, quality: String): ChordData? {
         val key = "$instId:$root:$quality"
-        synchronized(cache) { cache[key]?.let { return it } }
+        // accessed from the Compose UI thread only (remember blocks) — a plain
+        // HashMap; kotlin.synchronized is JVM-only and breaks Kotlin/Native
+        cache[key]?.let { return it }
         val data = parse(instId, root, quality)
-        synchronized(cache) { cache[key] = data }
+        cache[key] = data
         return data
     }
 
