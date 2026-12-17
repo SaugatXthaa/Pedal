@@ -1,1 +1,1 @@
-{"root":"C#","quality":"5","name":"C#5","notes":[61,68],"degrees":["1","5"],"rootMidi":61,"voicing":"root position","inversions":[{"notes":[68,73],"degrees":["5","1"],"label":"1st inv","rootMidi":73}]}
+{"root":"C#","quality":"5","name":"C#5","notes":[61,68],"degrees":["1","5"],"keys":[1,8],"rootMidi":61,"voicing":"root position","inversions":[{"notes":[68,73],"degrees":["5","1"],"keys":[8,1],"label":"1st inv","rootMidi":73}]}

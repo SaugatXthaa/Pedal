@@ -1,1 +1,1 @@
-{"root":"F#","quality":"5","name":"F#5","notes":[66,73],"degrees":["1","5"],"rootMidi":66,"voicing":"root position","inversions":[{"notes":[73,78],"degrees":["5","1"],"label":"1st inv","rootMidi":78}]}
+{"root":"F#","quality":"5","name":"F#5","notes":[66,73],"degrees":["1","5"],"keys":[1,8],"rootMidi":66,"voicing":"root position","inversions":[{"notes":[73,78],"degrees":["5","1"],"keys":[8,1],"label":"1st inv","rootMidi":78}]}
