@@ -273,7 +273,7 @@ private fun roundedBottomPath(x: Float, y: Float, w: Float, h: Float, r: Float, 
 }
 
 @Composable
-internal fun ScPianoDiagram(voicing: PianoVoicingData, modifier: Modifier = Modifier) {
+internal fun ScPianoDiagram(voicing: PianoVoicingData, modifier: Modifier = Modifier, displayW: Float = 332f) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
 
@@ -284,7 +284,6 @@ internal fun ScPianoDiagram(voicing: PianoVoicingData, modifier: Modifier = Modi
     val W = nWhite * PK_KW + 2 * PK_M
     val H = PK_TOP + PK_WH + PK_M
     // fixed display width — wide chords shrink the scale, height follows
-    val displayW = 332f
     val K = displayW / W
 
     Canvas(modifier.size(displayW.dp, (H * K).dp)) {
