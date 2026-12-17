@@ -54,6 +54,9 @@ actual class MetronomeEngine actual constructor() {
     @Volatile private var config = MetronomeConfig()
     private var track: AudioTrack? = null
     @Volatile private var stopped = true
+    /* the chord library's strum one-shot — single-flight so a re-strum on tap
+     * replaces (cuts) the previous strum instead of stacking AudioTracks */
+    @Volatile private var strumTrack: AudioTrack? = null
     private var writer: Thread? = null
 
     /* bumped on every update() while playing — the writer's ~8 ms spin sees
@@ -302,6 +305,33 @@ actual class MetronomeEngine actual constructor() {
             val durS = pcm.size / SAMPLE_RATE.toDouble()
             delay((durS * 1000).toLong() + 200)
             try { t.release() } catch (_: Exception) {}
+        }
+    }
+
+    actual fun playChordStrum(pcm: ShortArray) {
+        if (pcm.isEmpty()) return
+        // a new strum replaces the previous one (same behaviour as the iOS
+        // AVAudioPlayerNodeBufferInterrupts path) — rapid chord taps never
+        // stack overlapping AudioTracks
+        val prev = strumTrack
+        strumTrack = null
+        try { prev?.pause() } catch (_: Exception) {}
+        try { prev?.release() } catch (_: Exception) {}
+        val t = try {
+            buildTrack(minBufBytes().coerceAtLeast(pcm.size * 2))
+        } catch (_: Exception) { return }
+        val ok = try { t.play(); true } catch (_: Exception) { false }
+        if (!ok) { try { t.release() } catch (_: Exception) {}; return }
+        strumTrack = t
+        try { t.write(pcm, 0, pcm.size) } catch (_: Exception) {}
+        scope.launch {
+            val durS = pcm.size / SAMPLE_RATE.toDouble()
+            delay((durS * 1000).toLong() + 200)
+            // release only if this strum is still the current one
+            if (strumTrack === t) {
+                strumTrack = null
+                try { t.release() } catch (_: Exception) {}
+            }
         }
     }
 }

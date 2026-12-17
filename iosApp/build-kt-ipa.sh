@@ -72,6 +72,12 @@ if [ -d "$HERE/Resources/tuner" ]; then
   echo "  bundled tuner notes: $(ls "$APP/tuner" | wc -l | tr -d ' ') files, $(du -sh "$APP/tuner" | cut -f1)"
 fi
 
+# exact chord-diagram library data (NSBundle.mainBundle/chords/<inst>/*.json)
+if [ -d "$HERE/Resources/chords" ]; then
+  cp -R "$HERE/Resources/chords" "$APP/chords"
+  echo "  bundled chord data: $(find "$APP/chords" -name '*.json' | wc -l | tr -d ' ') files, $(du -sh "$APP/chords" | cut -f1)"
+fi
+
 if [ "$ADHOC" = "1" ]; then
   echo "▸ ad-hoc signing (simulator/sideload fallback)"
   codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || codesign --force --sign - "$APP"

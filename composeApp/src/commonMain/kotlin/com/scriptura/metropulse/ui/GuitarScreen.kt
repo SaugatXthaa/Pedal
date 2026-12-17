@@ -86,7 +86,7 @@ fun GuitarScreen(
                 "chords" -> Box(
                     Modifier.fillMaxSize().navigationBarsPadding()
                         .then(if (full) Modifier else Modifier.padding(bottom = 68.dp)),
-                ) { ChordsScreen(full = full, onToggleFull = { full = !full }) }
+                ) { ChordsScreen(engine = engine, full = full, onToggleFull = { full = !full }) }
                 "metronome" -> MetronomeScreen(engine, settings, full = full, onToggleFull = { full = !full })
                 else -> TunerScreen(tunerController, engine, settings)
             }

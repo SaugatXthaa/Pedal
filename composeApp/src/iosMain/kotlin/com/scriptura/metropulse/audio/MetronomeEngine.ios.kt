@@ -249,4 +249,21 @@ actual class MetronomeEngine actual constructor() {
             )
         } catch (_: Exception) {}
     }
+
+    actual fun playChordStrum(pcm: ShortArray) {
+        // the whole strum arrives as one mixed buffer — scheduled as a single
+        // one-shot; INTERRUPTS means a re-strum on tap cleanly replaces the
+        // previous chord (exactly the chord library's rapid-tap behaviour)
+        if (pcm.isEmpty()) return
+        if (!ensureRunning()) return
+        val buf = pcmToBuffer(pcm) ?: return
+        try {
+            player.scheduleBuffer(
+                buf,
+                atTime = null,
+                options = AVAudioPlayerNodeBufferInterrupts,
+                completionHandler = null,
+            )
+        } catch (_: Exception) {}
+    }
 }

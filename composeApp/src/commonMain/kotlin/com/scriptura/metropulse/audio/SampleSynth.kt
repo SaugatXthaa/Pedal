@@ -59,6 +59,24 @@ internal class Biquad(fs: Double, f0: Double, gainDb: Double, q: Double, kind: I
                 a1 = -2.0 * ((A - 1) + (A + 1) * cw)
                 a2 = (A + 1) + (A - 1) * cw - sq
             }
+            4 -> { // lowpass (RBJ, WebAudio BiquadFilter 'lowpass' shape)
+                val alpha = sw / (2.0 * q)
+                b0 = (1.0 - cw) / 2.0
+                b1 = 1.0 - cw
+                b2 = (1.0 - cw) / 2.0
+                a0 = 1.0 + alpha
+                a1 = -2.0 * cw
+                a2 = 1.0 - alpha
+            }
+            5 -> { // highpass (RBJ, WebAudio BiquadFilter 'highpass' shape)
+                val alpha = sw / (2.0 * q)
+                b0 = (1.0 + cw) / 2.0
+                b1 = -(1.0 + cw)
+                b2 = (1.0 + cw) / 2.0
+                a0 = 1.0 + alpha
+                a1 = -2.0 * cw
+                a2 = 1.0 - alpha
+            }
             else -> { // bandpass, constant 0 dB peak gain
                 val alpha = sw / (2.0 * q)
                 b0 = alpha

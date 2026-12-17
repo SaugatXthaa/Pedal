@@ -34,4 +34,7 @@ expect class MetronomeEngine() {
      *  instrument's own timbre ("guitar" | "guitar7" | "guitar12" | "bass" |
      *  "uke"), at the note's exact frequency, with natural decay */
     fun playReferenceTone(freqHz: Double, timbre: String = "guitar")
+    /** chord strum — one already-mixed PCM buffer (ChordSound.renderStrumPcm16)
+     *  played as a single one-shot; a new strum replaces the previous one */
+    fun playChordStrum(pcm: ShortArray)
 }

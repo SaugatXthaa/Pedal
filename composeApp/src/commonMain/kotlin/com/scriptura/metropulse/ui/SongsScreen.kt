@@ -1347,7 +1347,8 @@ private fun ScPauseSolidGlyph(m: Modifier, c: androidx.compose.ui.graphics.Color
     }
 }
 
-/* chord diagram for the popup — reuses the ChordEngine + FretboardDiagram */
+/* chord diagram for the popup — the EXACT chord-diagrams library data
+ * (ChordLibrary + ScFretboardDiagram), same artwork as the Chord library */
 @Composable
 private fun ChordDiagramPopup(chord: String) {
     val parsed = parseChordSymbol(chord)
@@ -1360,9 +1361,11 @@ private fun ChordDiagramPopup(chord: String) {
         )
         return
     }
-    val (root, typeId) = parsed
-    val voicings = com.scriptura.metropulse.chords.allVoicings("guitar", root, typeId)
-    if (voicings.isEmpty()) {
+    val (root, quality) = parsed
+    val chordData = remember(chord) {
+        com.scriptura.metropulse.chords.ChordLibrary.load("guitar", root, quality) as? com.scriptura.metropulse.chords.FrettedChordData
+    }
+    if (chordData == null) {
         Text(
             "No guitar diagram available for this chord",
             fontFamily = ScBody, fontSize = 13.sp, color = scColors().mutedFg,
@@ -1371,19 +1374,16 @@ private fun ChordDiagramPopup(chord: String) {
         )
         return
     }
+    val voicings = chordData.voicings
     var idx by remember(chord) { mutableIntStateOf(0) }
     val v = voicings[idx.coerceIn(0, voicings.size - 1)]
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        v.posName?.let {
-            Text(it, fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg)
-            Spacer(Modifier.height(8.dp))
-        }
-        FretboardDiagramPublic(
-            frets = v.frets,
-            fingers = v.fingers,
-            barre = v.barre,
-            baseFret = v.baseFret,
+        Text(
+            com.scriptura.metropulse.chords.voicingLabel(v),
+            fontFamily = ScBody, fontSize = 12.sp, color = scColors().mutedFg,
         )
+        Spacer(Modifier.height(8.dp))
+        ScFretboardDiagram(voicing = v, instId = "guitar", scale = 0.68f)
         if (voicings.size > 1) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1399,15 +1399,20 @@ private fun ChordDiagramPopup(chord: String) {
     }
 }
 
-@Composable
-private fun FretboardDiagramPublic(frets: List<Int>, fingers: List<Int>, barre: Int?, baseFret: Int) {
-    // same artwork as the Chord library fretboard
-    Box(Modifier.size(210.dp, 250.dp)) {
-        FretboardDiagram(frets = frets, fingers = fingers, barre = barre, stringCount = 6, openLabel = "Guitar")
-    }
-}
+/** "Am7" → ("A","min"); slash bass ignored for the diagram; null when the
+ *  suffix has no exact diagram in the library (e.g. m7b5 is not shipped). */
+private val SUFFIX_TO_QUALITY = mapOf(
+    "" to "maj", "m" to "min", "7" to "7", "maj7" to "maj7", "m7" to "min7",
+    "sus4" to "sus4", "sus2" to "sus2", "dim" to "dim", "dim7" to "dim7",
+    "aug" to "aug", "6" to "6", "m6" to "min6", "add9" to "add9", "5" to "5",
+    "9" to "9", "maj9" to "maj9", "m9" to "min9", "11" to "11", "maj11" to "maj11",
+    "m11" to "min11", "13" to "13", "maj13" to "maj13", "m13" to "min13",
+    "7sus4" to "7sus4", "7sus2" to "7sus2", "7sus9" to "7sus9", "7b5" to "7b5",
+    "7#5" to "7#5", "7b9" to "7b9", "7#9" to "7#9", "7#11" to "7#11",
+    "7b13" to "7b13", "aug7" to "aug7", "6/9" to "6/9", "9/6" to "9/6",
+    "7alt" to "7alt", "m(maj7)" to "min(maj7)", "m(add9)" to "min(add9)",
+)
 
-/** "Am7" → ("A","m7"); slash bass ignored for the diagram; null when unparseable. */
 private fun parseChordSymbol(chord: String): Pair<String, String>? {
     val base = chord.trim().split("/").first()
     val m = Regex("^([A-G][#b]?)(.*)$").find(base) ?: return null
@@ -1419,9 +1424,8 @@ private fun parseChordSymbol(chord: String): Pair<String, String>? {
         }
     }
     val suffix = m.groupValues[2].trim()
-    val typeId = com.scriptura.metropulse.chords.CHORD_TYPES
-        .firstOrNull { it.suffix == suffix }?.id ?: "major"
-    return root to typeId
+    val quality = SUFFIX_TO_QUALITY[suffix] ?: return null
+    return root to quality
 }
 
 /* ── chord-above-lyric rendering ─────────────────────────────────────────
