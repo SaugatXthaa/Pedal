@@ -57,6 +57,10 @@ actual class MetronomeEngine actual constructor() {
     /* the chord library's strum one-shot — single-flight so a re-strum on tap
      * replaces (cuts) the previous strum instead of stacking AudioTracks */
     @Volatile private var strumTrack: AudioTrack? = null
+    /* the tuner's reference-string one-shot — same single-flight rule, plus
+     * stopReferenceTone() so backgrounding the app silences the ring */
+    @Volatile private var toneTrack: AudioTrack? = null
+    @Volatile private var toneGen = 0
     private var writer: Thread? = null
 
     /* bumped on every update() while playing — the writer's ~8 ms spin sees
@@ -293,19 +297,42 @@ actual class MetronomeEngine actual constructor() {
 
     actual fun playReferenceTone(freqHz: Double, timbre: String) {
         // a real plucked string (Karplus–Strong) in the instrument's own
-        // timbre — exact pitch, natural decay (no more flat 1.8 s sine beep)
+        // timbre — exact pitch, natural decay (no more flat 1.8 s sine beep).
+        // A new pluck REPLACES the previous one: rapid string taps never
+        // stack overlapping AudioTracks (same rule as the chord strum) and
+        // stopReferenceTone() can always silence exactly the current ring
         val pcm = renderPluckPcm16(freqHz, timbre)
+        val gen = ++toneGen
+        val prev = toneTrack
+        toneTrack = null
+        try { prev?.pause() } catch (_: Exception) {}
+        try { prev?.release() } catch (_: Exception) {}
         val t = try {
             buildTrack(minBufBytes().coerceAtLeast(pcm.size * 2))
         } catch (_: Exception) { return }
         val ok = try { t.play(); true } catch (_: Exception) { false }
         if (!ok) { try { t.release() } catch (_: Exception) {}; return }
+        toneTrack = t
         try { t.write(pcm, 0, pcm.size) } catch (_: Exception) {}
         scope.launch {
             val durS = pcm.size / SAMPLE_RATE.toDouble()
             delay((durS * 1000).toLong() + 200)
-            try { t.release() } catch (_: Exception) {}
+            // release only if this tone is still the current one
+            if (gen == toneGen && toneTrack === t) {
+                toneTrack = null
+                try { t.release() } catch (_: Exception) {}
+            }
         }
+    }
+
+    actual fun stopReferenceTone() {
+        // the tuner went to the background / closed — cut the ringing string
+        // NOW instead of letting the Karplus–Strong decay play out
+        toneGen++
+        val t = toneTrack
+        toneTrack = null
+        try { t?.pause() } catch (_: Exception) {}
+        try { t?.release() } catch (_: Exception) {}
     }
 
     actual fun playChordStrum(pcm: ShortArray) {

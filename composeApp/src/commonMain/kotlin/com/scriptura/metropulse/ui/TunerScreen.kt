@@ -86,7 +86,10 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
      * session: a live recorder after the tuner closes is what blocked
      * Bluetooth A2DP (songs silent in BT earbuds, BT disconnecting) and
      * held the route hostage when the user switched to Songs. */
-    DisposableEffect(Unit) { onDispose { controller.stop() } }
+    DisposableEffect(Unit) { onDispose {
+        controller.stop()
+        engine.stopReferenceTone()
+    } }
 
     /* CONTEXTUAL mic permission (user: tuner "not tuning anything"): the old
      * flow asked for RECORD_AUDIO exactly once at app launch — a user who
@@ -117,6 +120,10 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
             onBackground = {
                 micWasRunning = controller.state.value.listening
                 controller.stop()
+                // a ringing reference string must NOT keep playing while the
+                // app is in the background (user: the string sound kept going
+                // until the app was reopened and closed again)
+                engine.stopReferenceTone()
             },
             onForeground = {
                 if (micWasRunning && !controller.state.value.listening) {
@@ -168,13 +175,12 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     Box(Modifier.fillMaxSize().background(tc.pageBg)) {
         // status bar is padded at the App root — do NOT pad again here
         Column(Modifier.fillMaxSize()) {
-            // top bar — Tuner title + instrument pill (reference) + menu
+            // top bar — instrument pill only (the "Tuner" label is removed per
+            // user request; the pill still opens the instrument picker)
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).height(42.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(ne("Tuner", "ट्युनर"), style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = tc.titleInk))
-                Spacer(Modifier.width(12.dp))
                 Box(
                     Modifier
                         .height(42.dp)
@@ -250,7 +256,11 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                 ) {
                     ManualAutoPill(manualIdx != null, onManual = {
                         if (manualIdx == null) {
-                            val idx = (targets.size + 1) / 2 - 1
+                            // Manual mode opens on the LAST string — the low
+                            // "bass E" of the standard 6-string (targets are
+                            // ordered low→high, so index 0) — and likewise the
+                            // lowest string of every instrument (user request)
+                            val idx = 0
                             manualIdx = idx
                             controller.resetForNewTargets()
                             targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }
@@ -317,7 +327,11 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                 ) {
                     ManualAutoPill(manualIdx != null, onManual = {
                         if (manualIdx == null) {
-                            val idx = (targets.size + 1) / 2 - 1
+                            // Manual mode opens on the LAST string — the low
+                            // "bass E" of the standard 6-string (targets are
+                            // ordered low→high, so index 0) — and likewise the
+                            // lowest string of every instrument (user request)
+                            val idx = 0
                             manualIdx = idx
                             controller.resetForNewTargets()
                             targetFreqs.getOrNull(idx)?.let { engine.playReferenceTone(it, refTimbre(instKey)) }

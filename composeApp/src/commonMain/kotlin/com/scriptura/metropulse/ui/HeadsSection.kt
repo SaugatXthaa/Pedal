@@ -68,14 +68,12 @@ import kotlin.math.sin
  * fraction of the decoded artwork's full height (alpha-channel measured);
  * the Gibson guitar/bass artworks fill their canvas → default 1.0.
  *
- * The ukulele / 7-string / 12-string now use the traced reference headstock
- * pack (headstocks.zip): tightly-cropped SVG renders that fill their canvas
+ * The ukulele / 7-string / 12-string / bass-5 use the traced reference
+ * headstock pack: tightly-cropped SVG renders that fill their canvas
  * edge-to-edge (visible fraction 1.0, no dead margins), so they need no
  * visible-fraction scaling and no side insets — the default 1.0 / 0.0 pair
- * of the Gibson artworks is exactly right for them too. */
-private val ART_VIS_H: Map<String, Double> = mapOf(
-    "head_modern5" to 0.8821,     // bass 5-string (top ~12% empty)
-)
+ * applies to EVERY instrument now. */
+private val ART_VIS_H: Map<String, Double> = emptyMap()
 
 /* The calibrated side string-label size (dp) of the 6-string guitar tuner —
  * 435dp artwork × the 11.5% peg formula. EVERY instrument renders its labels
@@ -85,11 +83,11 @@ private val ART_VIS_H: Map<String, Double> = mapOf(
  * guard shrinks it so labels never overlap each other (12-string). */
 private const val REFERENCE_PEG_DP = 435.0 * 0.115
 
-/* The calibrated VISIBLE-headstock height (dp) every instrument renders at —
- * the 6-string reference size (IMG_6254) — the 12-string included: with its
- * labels now measured on the artwork's own pegs (top 67% of the headstock)
- * they stay clear of the floating pill and tab bar at the very same size as
- * every other guitar. */
+/* The calibrated VISIBLE-headstock height (dp) the FULL-PAGE heads mode
+ * renders at (the 6-string reference size, IMG_6254). The INLINE tuner no
+ * longer caps the artwork: the headstock fills the stage between the gauge
+ * and the screen end (user: "remove the gap"), so this cap now applies to
+ * the full-page mode only. */
 private const val REFERENCE_VIS_H = 435.0
 
 /* CROP-TO-VISIBLE artworks — none anymore. The old approach clipped and
@@ -104,18 +102,11 @@ private const val REFERENCE_VIS_H = 435.0
 private val CROP_TO_VISIBLE: Set<String> = emptySet()
 
 /* Transparent side margins of each headstock artwork, (left, right) as
- * fractions of the image WIDTH (measured from the decoded artwork's alpha
- * channel). The Gibson guitar/bass artwork fills its canvas edge-to-edge —
- * that is why the 6-string (and 4-string bass) labels already sit at the
- * perfect distance from the visible headstock. The traced reference pack
- * (ukulele / 7-string / 12-string) is cropped to the artwork bounds, so its
- * labels sit the same 9dp from the visible headstock edge with no inset at
- * all. Only the web-sourced bass-5 artwork keeps its measured margin. */
-private val ART_SIDE_INSET: Map<String, Pair<Double, Double>> = mapOf(
-    "gibson_guitar_base" to (0.0 to 0.0),
-    "gibson_bass_base" to (0.0 to 0.0),
-    "head_modern5" to (0.1290 to 0.1290),
-)
+ * fractions of the image WIDTH. Every bundled artwork (Gibson guitar/bass
+ * AND the traced reference pack incl. the new bass-5) is cropped to its
+ * content — the labels sit the same 9dp from the visible headstock edge
+ * with no inset anywhere. */
+private val ART_SIDE_INSET: Map<String, Pair<Double, Double>> = emptyMap()
 
 private const val GCX = 180.0
 private const val GCY = 405.6
@@ -443,11 +434,14 @@ fun HeadsSection(
         var s = pegSzFor(if (crop) stageH else stageH / visHf)
         var visH = stageH
         repeat(2) {
-            // the visible headstock gets the calibrated size — every
-            // instrument, the 12-string included, at the same 435dp; the
-            // width-fit guard divides by the VISIBLE aspect
+            // INLINE mode: the visible headstock FILLS the stage — the artwork
+            // grows until the headstock top meets the gauge panel, so the gap
+            // between the dial and the head is gone while the neck still runs
+            // to the very bottom of the screen (bottom-aligned, unchanged).
+            // The width guard still applies (narrow screens fit by width);
+            // the full-page heads mode keeps the calibrated 435dp cap.
             val maxVisH = ((stageW - 2 * (s + 9) - 8) / visAspect).coerceAtLeast(120.0)
-            visH = minOf(stageH, REFERENCE_VIS_H, maxVisH)
+            visH = if (fullPage) minOf(stageH, REFERENCE_VIS_H, maxVisH) else minOf(stageH, maxVisH)
             s = pegSzFor(if (crop) visH else visH / visHf)
         }
         // RENDER box height: cropped artworks place the VISIBLE rect directly

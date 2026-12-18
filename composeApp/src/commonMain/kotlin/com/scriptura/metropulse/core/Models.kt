@@ -113,21 +113,29 @@ val TUNING_FAMILIES = listOf(
 fun headDef(instKey: String): HeadDef? =
     TUNING_FAMILIES.flatMap { it.heads }.firstOrNull { it.inst == instKey }
 
-/* peg columns / vertical positions per artwork (fractions of artwork height) */
+/* peg columns / vertical positions per artwork (fractions of artwork height).
+ * The tops are the EXACT tuner-button centres of each bundled artwork
+ * (user: "strings label fully aligned in exact position, same distance
+ * without changing it"):
+ *  - guitar6: traced gibson art, canvas 1577x3000, buttons at y 494/960/1420
+ *  - bass4:   traced gibson art, canvas 1894x3018, buttons at y 608/1378(L)
+ *             and 608/1370(R)
+ *  - bass5:   the traced bass5 art (3 tuners left, 2 right), canvas
+ *             1894x3319, buttons at y 608/1143/1678 (L) and 608/1143 (R)
+ *  - ukulele / 7-string / 12-string use the traced reference headstock pack
+ *    (headstocks.zip): the pegs sit EXACTLY on the new artwork's tuner
+ *    buttons (tops measured from the SVGs, artwork height %). The physical
+ *    head defines the columns: left side bottom→top = strings 1..nL, right
+ *    side top→bottom = strings nL+1..n, so the label columns (top→bottom)
+ *    are left = strings nL..1, right = strings nL+1..n — for the 7-string
+ *    (4+3 head) the labels match the tuner head AND the tuner string labels
+ *    (left D A E B / right G B E for B-standard; they follow the tuning) */
 data class PegLayout(val left: List<Int>, val right: List<Int>, val topsLeft: List<Double>, val topsRight: List<Double>)
 
 val LAYOUTS: Map<String, PegLayout> = mapOf(
-    "guitar6" to PegLayout(listOf(2, 1, 0), listOf(3, 4, 5), listOf(12.2, 27.4, 42.5), listOf(12.2, 27.4, 42.5)),
-    "bass4" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(13.4, 39.0), listOf(13.4, 39.0)),
-    "bass5" to PegLayout(listOf(2, 1, 0), listOf(3, 4), listOf(23.0, 35.0, 47.0), listOf(34.0, 51.0)),
-    // ukulele / 7-string / 12-string use the traced reference headstock pack
-    // (headstocks.zip): the pegs sit EXACTLY on the new artwork's tuner
-    // buttons (tops measured from the SVGs, artwork height %). The physical
-    // head defines the columns: left side bottom→top = strings 1..nL, right
-    // side top→bottom = strings nL+1..n, so the label columns (top→bottom)
-    // are left = strings nL..1, right = strings nL+1..n — for the 7-string
-    // (4+3 head) the labels match the tuner head AND the tuner string labels
-    // (left D A E B / right G B E for B-standard; they follow the tuning)
+    "guitar6" to PegLayout(listOf(2, 1, 0), listOf(3, 4, 5), listOf(16.47, 32.0, 47.33), listOf(16.47, 32.0, 47.33)),
+    "bass4" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(20.15, 45.66), listOf(20.15, 45.39)),
+    "bass5" to PegLayout(listOf(2, 1, 0), listOf(3, 4), listOf(18.32, 34.44, 50.56), listOf(18.32, 34.44)),
     "guitar7" to PegLayout(listOf(3, 2, 1, 0), listOf(4, 5, 6), listOf(14.6, 27.9, 41.2, 54.6), listOf(14.6, 27.9, 41.2)),
     // 12-string (6+6 paired courses): left D D A A E E, right G G B B E E
     "guitar12" to PegLayout(listOf(5, 4, 3, 2, 1, 0), listOf(6, 7, 8, 9, 10, 11), listOf(13.8, 22.5, 31.1, 39.8, 48.5, 57.2), listOf(13.8, 22.5, 31.1, 39.8, 48.5, 57.2)),

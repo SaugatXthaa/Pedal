@@ -16,20 +16,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.PlatformBackHandler
-import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.tuner.TunerController
 
-/* Guitar tab — the web app's YH: one guitar tool at a time, default Tuner,
- * with Chord library and MetroPulse metronome as the other views. The tuner
- * and metronome tools themselves are untouched ports (hard constraint:
- * guitar-head artwork and side string names must stay exactly as they are).
- * The tool switcher is now a Liquid Glass segmented control; the Tuner runs
+/* Guitar tab — the Tuner ONLY (user: "from tuner tabs remove the chords and
+ * metronome only keep guitar tuner, remove the top label and the gap").
+ * The Chord library and MetroPulse metronome remain available through the
+ * Home tab's Quick Access tiles (and keep working perfectly): this screen
+ * still accepts initialView "chords"/"metronome" for those entry points and
+ * the back gesture walks them back to the Tuner. The tuner runs
  * edge-to-edge so its guitar headstock reaches the floating glass tab bar
- * with no gap (chords/metronome clear the bar instead). */
+ * with no gap. */
 
 @Composable
 fun GuitarScreen(
@@ -47,11 +46,17 @@ fun GuitarScreen(
     // edge-to-edge behind the floating glass tab bar
     var full by remember { mutableStateOf(false) }
 
-    /* belt-and-braces mic policy: the moment the Tuner view is not on
-     * screen (tool switch to Chords/Metronome), stop the mic even if the
-     * TunerScreen dispose event were missed — mic access may exist ONLY
-     * while the tuner tab is actually open (user request). */
-    LaunchedEffect(view) { if (view != "tuner") tunerController.stop() }
+    /* belt-and-braces mic + sound policy: the moment the Tuner view is not
+     * on screen (quick-access Chords/Metronome opened over it), stop the mic
+     * AND the reference string even if the TunerScreen dispose event were
+     * missed — mic access may exist ONLY while the tuner tab is actually
+     * open (user request). */
+    LaunchedEffect(view) {
+        if (view != "tuner") {
+            tunerController.stop()
+            engine.stopReferenceTone()
+        }
+    }
 
     /* BACK GESTURE (user request): the gesture walks the in-app stack —
      * full-screen mode first, then Chords/Metronome back to the Tuner. The
@@ -60,24 +65,6 @@ fun GuitarScreen(
     PlatformBackHandler(enabled = !full && view != "tuner") { view = "tuner" }
 
     Column(Modifier.fillMaxSize().background(scColors().background)) {
-        // tool switcher — Liquid Glass segmented control with lifted lens
-        // (hidden while a section is expanded full-screen)
-        if (!full) {
-            GlassSegmented(
-                options = listOf(ne("Tuner", "ट्युनर"), ne("Chords", "कोर्ड"), ne("Metronome", "मेट्रोनोम")),
-                selected = when (view) {
-                    "chords" -> 1
-                    "metronome" -> 2
-                    else -> 0
-                },
-                onSelect = { idx -> view = when (idx) { 1 -> "chords"; 2 -> "metronome"; else -> "tuner" } },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                height = 38.dp,
-                fontSize = 12.5.sp,
-            )
-        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (view) {
                 // chords clears the floating glass tab bar in the normal

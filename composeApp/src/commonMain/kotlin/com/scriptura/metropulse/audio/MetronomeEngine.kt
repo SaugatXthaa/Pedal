@@ -34,6 +34,10 @@ expect class MetronomeEngine() {
      *  instrument's own timbre ("guitar" | "guitar7" | "guitar12" | "bass" |
      *  "uke"), at the note's exact frequency, with natural decay */
     fun playReferenceTone(freqHz: Double, timbre: String = "guitar")
+    /** stop the ringing reference string immediately — the tuner calls this
+     *  when the app goes to the background / the screen closes so the string
+     *  sound never keeps playing without the tuner in front (user request) */
+    fun stopReferenceTone()
     /** chord strum — one already-mixed PCM buffer (ChordSound.renderStrumPcm16)
      *  played as a single one-shot; a new strum replaces the previous one */
     fun playChordStrum(pcm: ShortArray)
