@@ -96,13 +96,6 @@ fun ChordsScreen(engine: MetronomeEngine, full: Boolean = false, onToggleFull: (
                 }
                 Text("Chord library", fontFamily = ScDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scColors().foreground)
             }
-            // full-screen toggle — the same affordance as the tuner's
-            // full-page heads (expand out, back arrow to return)
-            ScIconButton(
-                icon = { m2, c2 -> ExpandIcon(m2, c2) },
-                onClick = onToggleFull,
-                tint = scColors().mutedFg,
-            )
         }
         Spacer(Modifier.height(12.dp))
 

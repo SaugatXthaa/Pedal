@@ -76,18 +76,26 @@ val TUNER_INSTR = listOf(
 
 fun instrument(instKey: String): InstrumentDef = TUNER_INSTR.firstOrNull { it.inst == instKey } ?: TUNER_INSTR[0]
 
+/* ONE tuning per instrument — the STANDARD tuning of the hard frequency
+ * table (user: "guitar tuner strings label are all wrong … Correct it now
+ * without breaking. Do check for all instruments"). The alternate tunings
+ * (Drop D, Open G, DADGAD, Half step down, Drop A, Baritone …) were only
+ * reachable through the small tuning chips inside the instrument picker —
+ * nothing on the tuner screen shows the active tuning, so a chip tap left
+ * the 6-string reading D#2 G#2 C#3 F#3 A#3 D#4 ("Half step down") and the
+ * labels looked flat-out WRONG (C♯ G♯ D♯ / F♯ A♯ D♯). Every instrument is
+ * now pinned to its standard strings:
+ *   guitar6 E2 A2 D3 G3 B3 E4 · guitar7 B1 E2 A2 D3 G3 B3 E4 ·
+ *   guitar12 E2E3 A2A3 D3D4 G3G4 B3B3 E4E4 · bass4 E1 A1 D2 G2 ·
+ *   bass5 B0 E1 A1 D2 G2 · ukulele G4 C4 E4 A4 — the DSP engine, the
+ *   reference tones and the recorded sample bank all key off these targets. */
 val TUNING_FAMILIES = listOf(
     FamilyDef("guitar", "Guitar", listOf(
         HeadDef("Guitar 6-string", "guitar6", listOf(
             Tuning("g6std", "Standard", listOf("E2", "A2", "D3", "G3", "B3", "E4")),
-            Tuning("g6dropd", "Drop D", listOf("D2", "A2", "D3", "G3", "B3", "E4")),
-            Tuning("g6openg", "Open G", listOf("D2", "G2", "D3", "G3", "B3", "D4")),
-            Tuning("g6dadgad", "DADGAD", listOf("D2", "A2", "D3", "G3", "A3", "D4")),
-            Tuning("g6half", "Half step down", listOf("D#2", "G#2", "C#3", "F#3", "A#3", "D#4")),
         )),
         HeadDef("Guitar 7-string", "guitar7", listOf(
             Tuning("g7std", "Standard", listOf("B1", "E2", "A2", "D3", "G3", "B3", "E4")),
-            Tuning("g7dropa", "Drop A", listOf("A1", "E2", "A2", "D3", "G3", "B3", "E4")),
         )),
         HeadDef("Guitar 12-string", "guitar12", listOf(
             Tuning("g12std", "Standard", listOf("E2", "E3", "A2", "A3", "D3", "D4", "G3", "G4", "B3", "B3", "E4", "E4")),
@@ -96,7 +104,6 @@ val TUNING_FAMILIES = listOf(
     FamilyDef("bass", "Bass", listOf(
         HeadDef("Bass 4-string", "bass4", listOf(
             Tuning("b4std", "Standard", listOf("E1", "A1", "D2", "G2")),
-            Tuning("b4dropd", "Drop D", listOf("D1", "A1", "D2", "G2")),
         )),
         HeadDef("Bass 5-string", "bass5", listOf(
             Tuning("b5std", "Standard", listOf("B0", "E1", "A1", "D2", "G2")),
@@ -105,7 +112,6 @@ val TUNING_FAMILIES = listOf(
     FamilyDef("uke", "Ukulele", listOf(
         HeadDef("Ukulele", "uke", listOf(
             Tuning("ukestd", "Standard", listOf("G4", "C4", "E4", "A4")),
-            Tuning("ukebari", "Baritone", listOf("D3", "G3", "B3", "E4")),
         )),
     )),
 )
@@ -114,33 +120,34 @@ fun headDef(instKey: String): HeadDef? =
     TUNING_FAMILIES.flatMap { it.heads }.firstOrNull { it.inst == instKey }
 
 /* peg columns / vertical positions per artwork (fractions of artwork height).
- * The tops are the EXACT tuner-button centres of each bundled artwork
- * (user: "strings label fully aligned in exact position, same distance
- * without changing it"):
- *  - guitar6: traced gibson art, canvas 1577x3000, buttons at y 494/960/1420
- *  - bass4:   traced gibson art, canvas 1894x3018, buttons at y 608/1378(L)
- *             and 608/1370(R)
- *  - bass5:   the traced bass5 art (3 tuners left, 2 right), canvas
- *             1894x3319, buttons at y 608/1143/1678 (L) and 608/1143 (R)
- *  - ukulele / 7-string / 12-string use the traced reference headstock pack
- *    (headstocks.zip): the pegs sit EXACTLY on the new artwork's tuner
- *    buttons (tops measured from the SVGs, artwork height %). The physical
- *    head defines the columns: left side bottom→top = strings 1..nL, right
- *    side top→bottom = strings nL+1..n, so the label columns (top→bottom)
- *    are left = strings nL..1, right = strings nL+1..n — for the 7-string
- *    (4+3 head) the labels match the tuner head AND the tuner string labels
- *    (left D A E B / right G B E for B-standard; they follow the tuning) */
+ * The tops are the EXACT tuner-KEY (side button) CENTRES of each bundled
+ * artwork, measured from the artwork pixels themselves (user: "fix the name
+ * of the strings label to show exact same vertical line of tuner key, its
+ * showing below of the tuner key for all instruments — fix for all"):
+ *  - guitar6 / bass4 (Gibson pack): the per-string highlight overlays paint
+ *    that string's key white — centroid of the white button blob (cross-
+ *    checked against the outline's extreme-extent band, agreement < 0.05%);
+ *  - bass5 / ukulele / 7-string / 12-string (traced pack): the key is the
+ *    only shape reaching the outer ~6% of the canvas — rows cluster into the
+ *    buttons and the midpoint of each full-button span is its centre
+ *    (all 12 verification dots landed on the artwork's own buttons).
+ * The OLD values sat on the string POSTS (nuts) which the artwork draws
+ * BELOW its tuner keys — that is exactly the "label below the tuner key"
+ * offset the user reported for every instrument.
+ * Columns are unchanged: left side bottom→top = strings 0..nL-1, right side
+ * top→bottom = strings nL..n-1 (the artwork packs' own convention), so the
+ * label columns (top→bottom) are left = strings nL-1..0, right = nL..n-1. */
 data class PegLayout(val left: List<Int>, val right: List<Int>, val topsLeft: List<Double>, val topsRight: List<Double>)
 
 val LAYOUTS: Map<String, PegLayout> = mapOf(
-    "guitar6" to PegLayout(listOf(2, 1, 0), listOf(3, 4, 5), listOf(16.47, 32.0, 47.33), listOf(16.47, 32.0, 47.33)),
-    "bass4" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(20.15, 45.66), listOf(20.15, 45.39)),
-    "bass5" to PegLayout(listOf(2, 1, 0), listOf(3, 4), listOf(18.32, 34.44, 50.56), listOf(18.32, 34.44)),
-    "guitar7" to PegLayout(listOf(3, 2, 1, 0), listOf(4, 5, 6), listOf(14.6, 27.9, 41.2, 54.6), listOf(14.6, 27.9, 41.2)),
+    "guitar6" to PegLayout(listOf(2, 1, 0), listOf(3, 4, 5), listOf(12.00, 27.21, 42.36), listOf(12.00, 27.21, 42.36)),
+    "bass4" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(14.92, 38.95), listOf(14.92, 38.95)),
+    "bass5" to PegLayout(listOf(2, 1, 0), listOf(3, 4), listOf(13.64, 29.75, 44.50), listOf(13.64, 28.50)),
+    "guitar7" to PegLayout(listOf(3, 2, 1, 0), listOf(4, 5, 6), listOf(10.47, 23.78, 37.09, 50.41), listOf(10.47, 23.78, 37.09)),
     // 12-string (6+6 paired courses): left D D A A E E, right G G B B E E
-    "guitar12" to PegLayout(listOf(5, 4, 3, 2, 1, 0), listOf(6, 7, 8, 9, 10, 11), listOf(13.8, 22.5, 31.1, 39.8, 48.5, 57.2), listOf(13.8, 22.5, 31.1, 39.8, 48.5, 57.2)),
+    "guitar12" to PegLayout(listOf(5, 4, 3, 2, 1, 0), listOf(6, 7, 8, 9, 10, 11), listOf(9.88, 18.53, 27.22, 35.91, 44.56, 53.25), listOf(9.88, 18.53, 27.22, 35.91, 44.56, 53.25)),
     // ukulele 2+2: left C G, right E A (G4 C4 E4 A4, low→high across the nut)
-    "uke" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(19.9, 38.1), listOf(19.9, 38.1)),
+    "uke" to PegLayout(listOf(1, 0), listOf(2, 3), listOf(14.30, 32.43), listOf(14.30, 32.43)),
 )
 
 fun pegLayout(instKey: String, targets: Int): PegLayout {

@@ -90,6 +90,18 @@ private const val REFERENCE_PEG_DP = 435.0 * 0.115
  * the full-page mode only. */
 private const val REFERENCE_VIS_H = 435.0
 
+/* The little bit of distance the user wants between the tuner animations
+ * (gauge) box and the headstock of the instruments whose head would
+ * otherwise fill the whole stage — the 7-string and the 12-string touch the
+ * gauge panel today (user: "fix and keep the little bit distance for guitar
+ * tuner animations box and tuner head for 7 strings guitar and 12 strings
+ * guitar … Only decrease little bit size"). The INLINE artwork is capped at
+ * stage height MINUS this gap, which shrinks those two heads a few percent;
+ * the bottom alignment is untouched (the artwork stays pinned to the screen
+ * end) and the width-capped instruments (6-string, basses, ukulele) are
+ * unaffected because their cap already sits below stage height. */
+private const val INLINE_TOP_GAP_DP = 20.0
+
 /* CROP-TO-VISIBLE artworks — none anymore. The old approach clipped and
  * offset the FULL 12-string canvas inside a visible-sized box at render time,
  * which on some devices produced the broken zoomed/side-cropped headstock the
@@ -441,7 +453,8 @@ fun HeadsSection(
             // The width guard still applies (narrow screens fit by width);
             // the full-page heads mode keeps the calibrated 435dp cap.
             val maxVisH = ((stageW - 2 * (s + 9) - 8) / visAspect).coerceAtLeast(120.0)
-            visH = if (fullPage) minOf(stageH, REFERENCE_VIS_H, maxVisH) else minOf(stageH, maxVisH)
+            visH = if (fullPage) minOf(stageH, REFERENCE_VIS_H, maxVisH)
+                   else minOf(maxVisH, stageH - INLINE_TOP_GAP_DP)
             s = pegSzFor(if (crop) visH else visH / visHf)
         }
         // RENDER box height: cropped artworks place the VISIBLE rect directly
