@@ -265,26 +265,40 @@ fun hasHarmonicPeaks(buf: FloatArray, sampleRate: Int, freq: Double): Boolean {
     return r2 >= PEAK_RATIO_2F && r3 >= PEAK_RATIO_3F
 }
 
-/** Harmonic-profile test: a plucked string's spectrum rolls off smoothly
- *  (roughly geometric, one gentle bump allowed). A speech vowel carries a
- *  formant — a sharp bump of ≥1.7x over the local harmonic envelope — so
- *  vowels are rejected even when perfectly periodic. */
+/** Harmonic-profile test: a plucked string's harmonic envelope is SINGLE-
+ *  PEAKED — it rises to its loudest harmonic and falls away monotonically
+ *  (guitars peak at H1, basses and nylon ukuleles peak at H2–H4 because the
+ *  phone mic rolls the fundamental off). A speech vowel carries FORMANTS —
+ *  several local maxima along the harmonic envelope. Reject only the
+ *  multi-peak shape (≥2 interior local maxima with a 25% power margin so
+ *  noise wiggles and plateau steps never count).
+ *
+ *  REGRESSION NOTE (the "listening forever" fix, part 2): the previous rule
+ *  rejected the envelope when it rose more than 1.7x TWICE — which is exactly
+ *  what a real bass pluck (weak fundamental, harmonics rising to H3/H4) and
+ *  a real nylon ukulele (harmonics rising to H3) look like, so every genuine
+ *  bass / 7-string-low-B / ukulele pluck was rejected even after the gate
+ *  window was restored. Rise-counting cannot separate those strings from
+ *  vowels; shape-counting can: strings are single-peaked, vowels wiggle. */
 fun hasStringProfile(buf: FloatArray, sampleRate: Int, freq: Double): Boolean {
-    val amps = DoubleArray(5)
-    for (k in 1..5) amps[k - 1] = goertzelPower(buf, sampleRate, freq * k)
+    val amps = DoubleArray(6)
+    for (k in 1..6) amps[k - 1] = goertzelPower(buf, sampleRate, freq * k)
     if (amps[0] <= 1e-9) return false
-    var bumps = 0
+    var peaks = 0
     for (k in 1 until 5) {
-        val prev = amps[k - 1]
-        val cur = amps[k]
-        if (prev <= 1e-9) return false
-        if (cur > prev * BUMP_RATIO) bumps++
-        if (bumps > 1) return false
+        if (amps[k] > amps[k - 1] * 1.25 && amps[k] > amps[k + 1] * 1.25) peaks++
     }
+    if (peaks > 1) return false
+    // a vowel's formants re-boost the FAR harmonics: the envelope's maximum
+    // sits at H5/H6, several times above the fundamental's power — a plucked
+    // string never looks like that (guitars peak at H1, basses and nylon
+    // ukuleles at H2–H4). 2.89 = the old 1.7x rise squared, so the guard is
+    // exactly as strict as the old bump rule was for this shape.
+    val maxIdx = amps.withIndex().maxByOrNull { it.value }?.index ?: 0
+    if (maxIdx >= 4 && amps[maxIdx] > amps[0] * 2.89) return false
     return true
 }
 
-const val BUMP_RATIO = 1.7
 
 const val PEAK_RATIO_2F = 2.2
 const val PEAK_RATIO_3F = 1.6

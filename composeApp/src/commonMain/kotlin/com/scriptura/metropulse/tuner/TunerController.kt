@@ -113,6 +113,30 @@ class TunerController(private val capture: AudioCapture) {
     /** newest-4096 sliding window assembled from mic chunks (spec RingBuffer) */
     private val ring = RingBuffer(RingBuffer.DEFAULT_SIZE)
 
+    /* ── the gate stage's analysis buffer (REGRESSION FIX, "listening forever") ──
+     * hasHarmonicPeaks()/hasStringProfile() were TUNED on the v1.29 pipeline's
+     * gate input: a 4096-sample window at the DECIMATED 22050 Hz rate —
+     * 186 ms of audio, 5.4 Hz frequency resolution. The v1.30 DSP rebuild
+     * started handing those same gates the RAW 4096-sample device window
+     * (93 ms at 44.1/48 kHz, 11.7 Hz resolution) — and at that resolution the
+     * gates' fixed ±22 Hz noise-floor probes land ~1.7 bins from the
+     * NEIGHBOURING harmonic. The Goertzel leakage of the strong adjacent
+     * harmonic then swamps the probed floor, peak/floor collapses below the
+     * tuned ratios, and EVERY genuine pluck of the low-pitched instruments is
+     * rejected as "engine drone" — verified frame-by-frame: bass 4-string
+     * E1/A1/D2/G2, bass 5-string B0, guitar 7-string B1 and the low 12-string
+     * courses produced "REJECT peaks/profile f=41.2" on EVERY frame while YIN
+     * itself reported the pitch CORRECTLY. The user saw the gauge sit on
+     * "Listening…" forever ("its just showing listening only its not working").
+     * FIX: the gate stage runs on a rolling buffer holding the SAME 186 ms of
+     * audio the thresholds were tuned on (rate-aware: 4096 @ 22050 = 186 ms →
+     * rate·186/1000 samples), restoring the tuned 5.4 Hz resolution — real
+     * strings pass again, drones/speech still fail. The fast 4096-sample YIN
+     * path is untouched. */
+    private var gateBuf = FloatArray(0)
+    private var gateFill = 0
+    private var gateRate = 0
+
     /* Dispatchers.Default (NOT IO — Dispatchers.IO is internal in the
      * coroutines Native artifact): the analysis loop wakes per mic chunk
      * (~23 ms) and occupies one Default pool thread for that span, the same
@@ -222,8 +246,31 @@ class TunerController(private val capture: AudioCapture) {
         hadFreq = false
         rejectStreak = 0
         inTuneStreak = 0
+        gateFill = 0
         if (engine == null && targetFreqs.isNotEmpty()) rebuildEngine()
         if (engine == null) engine = TunerEngine(TuningPresets.DEFAULT)
+    }
+
+    /* Rolling gate buffer = the newest ~GATE_WINDOW_MS of audio, sized to
+     * whole analysis windows so the shift-append never overruns. Consecutive
+     * windows overlap, so appending by one window length dedupes naturally:
+     * head half = the previous window, tail half = the current window — the
+     * buffer always holds the newest `need` samples exactly once. */
+    private fun gateBuffer(window: ShortArray, rate: Int): FloatArray {
+        val want = maxOf(window.size, rate * GATE_WINDOW_MS / 1000)
+        val need = maxOf(2, (want.toDouble() / window.size + 0.5).toInt()) * window.size
+        if (gateBuf.size != need || gateRate != rate) {
+            gateBuf = FloatArray(need)
+            gateFill = 0
+            gateRate = rate
+        }
+        if (gateFill == need) {
+            gateBuf.copyInto(gateBuf, 0, window.size, need)
+            gateFill = need - window.size
+        }
+        for (i in window.indices) gateBuf[gateFill + i] = window[i] / 32768f
+        gateFill += window.size
+        return gateBuf
     }
 
     /* THE ANALYSIS LOOP — the spec's usage pattern verbatim:
@@ -281,9 +328,12 @@ class TunerController(private val capture: AudioCapture) {
             if (result.freq in gateLo..gateHi) {
                 // engine-drone rejection: in the bass band a genuine string
                 // shows clear spectral peaks at 2f and 3f above the local
-                // noise floor; a motor drone buried in rumble does not
+                // noise floor; a motor drone buried in rumble does not.
+                // The probes run on the 186 ms rolling gate buffer (the
+                // resolution the thresholds were tuned on) — see the
+                // regression note at gateBuf.
                 val f = result.freq
-                val buf = FloatArray(window.size) { window[it] / 32768f }
+                val buf = gateBuffer(window, rate)
                 if ((f >= HARMONIC_CHECK_HZ || hasHarmonicPeaks(buf, rate, f)) &&
                     hasStringProfile(buf, rate, f)
                 ) acceptedFreq = f
@@ -354,6 +404,9 @@ class TunerController(private val capture: AudioCapture) {
         const val FREQ_MAX = 1050.0           // fretted/harmonic headroom
         const val HOLD_MS = 300L              // keep last reading this long
         const val HARMONIC_CHECK_HZ = 55.0    // engine-drone region (E1/B0 strings)
+        /** the gate stage's audio span in ms — the v1.29 tuning condition:
+         *  4096 samples at the old pipeline's 22050 Hz analysis rate */
+        const val GATE_WINDOW_MS = 186
         /** jitter above this many cents is a REAL move (new pluck / peg
          *  turn) — the needle snaps to it instead of easing */
         const val SNAP_CENTS = 8.0
