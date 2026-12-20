@@ -42,7 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.MetronomeEngine
-import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.TUNING_FAMILIES
 import com.scriptura.metropulse.core.headDef
@@ -161,7 +161,7 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
 
     // system back gesture closes the full-page heads / instrument picker
     // first (user: back should behave like the app's own back option)
-    PlatformBackHandler(enabled = pickerOpen || headsOpen) {
+    ScBackHandler(enabled = pickerOpen || headsOpen) {
         pickerOpen = false
         headsOpen = false
     }

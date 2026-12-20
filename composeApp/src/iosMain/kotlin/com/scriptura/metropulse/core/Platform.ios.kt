@@ -152,16 +152,51 @@ actual fun bundledBinaryAsset(path: String): ByteArray? = runCatching {
     src.readBytes(n)
 }.getOrNull()
 
-/* ── device text-to-speech (Nepali audio bible) ────────────────────────── */
+/* ── device text-to-speech (offline audio bible, every translation) ──────
+ * ONE synthesizer, ONE delegate, ONE native utterance queue.
+ *
+ * The reader used to drive segments one-by-one from Kotlin: per segment it
+ * stopped the synthesizer (stopSpeakingAtBoundary), re-activated the audio
+ * session, swapped the delegate and spoke again — each boundary chopped the
+ * segment tail and reconfigured the audio route, the "glitching voice" the
+ * user heard on every translation. Now [ttsSpeakBatch] enqueues the WHOLE
+ * chapter at once: AVSpeechSynthesizer plays the utterances back-to-back
+ * with zero boundary work, the voice is chosen ONCE per chapter (no
+ * mid-chapter voice switches), and pause lands on a WORD boundary so resume
+ * continues mid-sentence instead of replaying the segment from its start. */
 private object IosTts {
     val synth = AVSpeechSynthesizer()
-    var gen = 0
+
+    /* per-utterance completion handlers keyed by utterance identity
+     * (AVSpeechUtterance has no id property; the delegate hands the exact
+     * utterance object back). Main-thread only — same single-thread rule
+     * as the rest of the app's Compose state. */
+    val handlers = mutableMapOf<AVSpeechUtterance, () -> Unit>()
+
     /* strong reference — AVSpeechSynthesizer.delegate is WEAK on the ObjC
      * side, so a delegate created inline would be garbage-collected and the
-     * didFinish callback (the reader loop's advance signal) could stop
-     * firing mid-chapter. Holding it here keeps callbacks alive. */
-    var activeDelegate: IosTtsDelegate? = null
-    fun stop() { runCatching { synth.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate) } }
+     * didFinish callback (the reader's advance signal) could stop firing
+     * mid-chapter. Holding it here keeps callbacks alive. */
+    var delegate: IosTtsDelegate? = null
+
+    /** Detaches every pending handler and clears the queue. Callers that
+     *  want the completion events must have captured their own state first
+     *  — a cancel fires NO handler (the controller already decided what
+     *  happens next). */
+    fun reset() {
+        handlers.clear()
+        runCatching {
+            synth.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate)
+        }
+    }
+}
+
+private fun ensureIosTtsDelegate() {
+    if (IosTts.delegate == null) {
+        val d = IosTtsDelegate()
+        IosTts.delegate = d
+        IosTts.synth.delegate = d
+    }
 }
 
 /* Devanagari-capable voice languages, in fallback priority order. Nepali
@@ -192,7 +227,17 @@ private fun devanagariVoiceFor(tag: String): AVSpeechSynthesisVoice? {
     return null
 }
 
-private class IosTtsDelegate(private val gen: Int, private val onDone: (Int) -> Unit) :
+/** Completion → fire the utterance's own handler. A cancelled utterance
+ *  (stop/reset) fires NOTHING — double-advance is exactly the race the old
+ *  per-utterance delegate+gen machinery existed for.
+ *
+ *  AVSpeechSynthesizer delivers delegate callbacks on its OWN internal
+ *  queue — every touch of [IosTts.handlers] (a plain Kotlin map, and the
+ *  Compose state the handlers write) is therefore hopped onto the MAIN
+ *  queue, keeping the whole map single-threaded: inserts happen on main
+ *  ([ttsSpeakBatch] / [ttsSpeak] run in AudioBible's Main scope), removes
+ *  and invocations on main here, resets on main ([reset]). */
+private class IosTtsDelegate :
     NSObject(), platform.AVFAudio.AVSpeechSynthesizerDelegateProtocol {
 
     /* the delegate's utterance callbacks share one Kotlin signature shape
@@ -200,12 +245,17 @@ private class IosTtsDelegate(private val gen: Int, private val onDone: (Int) -> 
      * is the compiler's own remedy for selector collisions like this pair */
     @ObjCSignatureOverride
     override fun speechSynthesizer(synthesizer: platform.AVFAudio.AVSpeechSynthesizer, didFinishSpeechUtterance: platform.AVFAudio.AVSpeechUtterance) {
-        runCatching { onDone(gen) }
+        dispatch_async(dispatch_get_main_queue()) {
+            val cb = IosTts.handlers.remove(didFinishSpeechUtterance)
+            runCatching { cb?.invoke() }
+        }
     }
 
     @ObjCSignatureOverride
     override fun speechSynthesizer(synthesizer: platform.AVFAudio.AVSpeechSynthesizer, didCancelSpeechUtterance: platform.AVFAudio.AVSpeechUtterance) {
-        runCatching { onDone(gen) }
+        dispatch_async(dispatch_get_main_queue()) {
+            IosTts.handlers.remove(didCancelSpeechUtterance)
+        }
     }
 }
 
@@ -218,7 +268,7 @@ actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> U
         // "non of them are working ... still not playing"). Playback category
         // + activation is idempotent and cheap.
         com.scriptura.metropulse.audio.audioPreparePlayback()
-        IosTts.stop()
+        IosTts.reset()
         val tag = langTag.ifBlank { "en-US" }
         // Devanagari content needs a Devanagari voice. When the device has
         // NONE (no Nepali, no Hindi, no other Devanagari-script voice), the
@@ -233,19 +283,81 @@ actual fun ttsSpeak(text: String, langTag: String, rate: Float, onDone: (() -> U
         utterance.voice = voice
         // documented AVSpeech constants: default 0.5, min 0.0, max 1.0
         utterance.rate = (0.5f * rate).coerceIn(0.0f, 1.0f)
-        IosTts.gen++
-        val myGen = IosTts.gen
-        val delegate = IosTtsDelegate(myGen) { g -> if (g == IosTts.gen) onDone?.invoke() }
-        IosTts.activeDelegate = delegate
-        IosTts.synth.delegate = delegate
+        if (onDone != null) IosTts.handlers[utterance] = onDone
+        ensureIosTtsDelegate()
         IosTts.synth.speakUtterance(utterance)
     } catch (_: Exception) {
         onDone?.invoke()
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
+actual fun ttsSpeakBatch(
+    segments: List<String>,
+    from: Int,
+    langTag: String,
+    rate: Float,
+    onSegmentDone: (Int) -> Unit,
+    onAllDone: () -> Unit,
+): Boolean = try {
+    if (segments.isEmpty()) {
+        onAllDone()
+        true
+    } else {
+        val first = from.coerceIn(0, segments.lastIndex)
+        // ONE session activation for the WHOLE chapter (per-segment
+        // activation was part of the glitch — setCategory/setActive churn)
+        com.scriptura.metropulse.audio.audioPreparePlayback()
+        IosTts.reset()
+        val tag = langTag.ifBlank { "en-US" }
+        val needsDevanagari = tag.startsWith("ne") ||
+            segments.any { it.any { c -> c in '\u0900'..'\u097F' } }
+        val voice = if (needsDevanagari) devanagariVoiceFor(tag) else AVSpeechSynthesisVoice.voiceWithLanguage(tag)
+        val latin = needsDevanagari && voice == null
+        ensureIosTtsDelegate()
+        val lastIndex = segments.lastIndex
+        for (i in first..lastIndex) {
+            val text = if (latin) devanagariToLatin(segments[i]) else segments[i]
+            val utterance = AVSpeechUtterance(string = text)
+            utterance.voice = voice
+            utterance.rate = (0.5f * rate).coerceIn(0.0f, 1.0f)
+            val index = i
+            IosTts.handlers[utterance] = {
+                onSegmentDone(index)
+                if (index == lastIndex) onAllDone()
+            }
+            IosTts.synth.speakUtterance(utterance)
+        }
+        true
+    }
+} catch (_: Exception) {
+    false
+}
+
+actual fun ttsPauseSpeech(): Boolean = runCatching {
+    if (IosTts.handlers.isEmpty()) return@runCatching false // nothing queued
+    val synth = IosTts.synth
+    val held = synth.pauseSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryWord)
+    if (!held) {
+        // the pause landed in the inter-utterance gap — the queue would keep
+        // playing while the UI shows "paused". Hold it by clearing the queue;
+        // the controller re-enqueues from the current segment on resume.
+        synth.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate)
+    }
+    held
+}.getOrDefault(false)
+
+actual fun ttsResumeSpeech() {
+    runCatching {
+        // a paused session can be deactivated by an interruption (call,
+        // route change) — re-assert playback, then continue
+        com.scriptura.metropulse.audio.audioPreparePlayback()
+        IosTts.synth.continueSpeaking()
+    }
+}
+
 actual fun ttsStop() {
-    IosTts.stop()
+    IosTts.reset()
 }
 
 /* Offline fast-path hint. iOS stays optimistic (true): the chapter download

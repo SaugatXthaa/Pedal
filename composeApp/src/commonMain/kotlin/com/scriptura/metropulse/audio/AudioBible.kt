@@ -13,7 +13,10 @@ import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.httpDownloadToFile
 import com.scriptura.metropulse.core.isNetworkOnline
 import com.scriptura.metropulse.core.ttsSpeak
+import com.scriptura.metropulse.core.ttsSpeakBatch
 import com.scriptura.metropulse.core.ttsStop
+import com.scriptura.metropulse.core.ttsPauseSpeech
+import com.scriptura.metropulse.core.ttsResumeSpeech
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,6 +89,15 @@ object AudioBible {
     private var voiceRetrySeg = ""
     private var cacheName: String? = null
     private var playJob: Job? = null
+    /* TRUE when the chapter text was handed to the platform's NATIVE utterance
+     * queue ([ttsSpeakBatch], iOS): gapless segment boundaries, word-boundary
+     * pause, resume continues mid-sentence. FALSE = the sequential loop
+     * (Android) speaks segment-by-segment and pauses via a full stop. */
+    private var voiceBatch = false
+    /* TRUE after a batch pause HELD mid-utterance (word boundary) — resume is
+     * continueSpeaking(); FALSE = the pause landed in an inter-utterance gap
+     * (the queue was cleared) — resume re-enqueues from [voiceSeg]. */
+    private var voiceHeld = false
     /* recorded chapter finished naturally: the platform player was RELEASED
      * (MediaPlayer.stop()/AVPlayer item cleared) — the next resume must REPLAY
      * the cached file, not call player.resume() into a dead player */
@@ -191,16 +203,34 @@ object AudioBible {
         playing = false
         playJob?.cancel()
         playJob = null
-        if (voice) ttsStop() else player.pause()
+        when {
+            !voice -> player.pause()
+            // native queue: hold at a WORD boundary — resume continues
+            // mid-sentence instead of replaying the segment from its start
+            voiceBatch -> voiceHeld = ttsPauseSpeech()
+            else -> ttsStop()
+        }
     }
 
     /** Resume the loaded chapter (recorded → same position, replay if it
-     *  finished; voice → the segment it stopped on). */
+     *  finished; voice → the position it stopped on, mid-sentence on the
+     *  native queue). */
     fun resume() {
         if (!active || playing) return
         playing = true
         if (voice) {
-            playJob = scope.launch { voiceLoop() }
+            if (voiceBatch) {
+                if (voiceHeld) {
+                    ttsResumeSpeech()
+                } else {
+                    // the pause cleared the queue (gap landing) — re-enqueue
+                    // from the segment the reader reached
+                    speakBatchFrom(voiceSeg.coerceIn(0, (segCount - 1).coerceAtLeast(0)))
+                }
+                voiceHeld = false
+                armBatchWatchdog()
+            }
+            else playJob = scope.launch { voiceLoop() }
         } else if (ended) {
             // the chapter played to its end — the platform player was released;
             // replay the cached recording from the top
@@ -226,7 +256,13 @@ object AudioBible {
             if (segCount <= 0) return
             voiceSeg = (f * segCount).toInt().coerceIn(0, segCount - 1)
             voiceRetrySeg = ""
-            if (playing) {
+            if (voiceBatch) {
+                // clear the native queue, then enqueue the chapter from the
+                // target segment at the current rate
+                ttsStop()
+                voiceHeld = false
+                if (playing) speakBatchFrom(voiceSeg)
+            } else if (playing) {
                 playJob?.cancel()
                 playJob = scope.launch { voiceLoop() }
             }
@@ -244,7 +280,17 @@ object AudioBible {
      *  the `speed` property's setter (platform declaration clash). */
     fun setRate(rate: Float) {
         speed = rate
-        if (!voice) player.setSpeed(rate)
+        when {
+            !voice -> player.setSpeed(rate)
+            // the native queue bakes the rate into each utterance — re-enqueue
+            // from the current segment at the new rate
+            voiceBatch -> {
+                ttsStop()
+                voiceHeld = false
+                if (playing) speakBatchFrom(voiceSeg.coerceIn(0, (segCount - 1).coerceAtLeast(0)))
+            }
+            // sequential loop: the next segment reads [speed] when it speaks
+        }
     }
 
     /** Cycle 0.75 → 1 → 1.25 → 1.5 → 2 → 0.75 … and return the new rate. */
@@ -267,6 +313,8 @@ object AudioBible {
         voice = false
         pos = 0f; dur = -1f
         voiceSeg = 0; segCount = 0
+        voiceBatch = false
+        voiceHeld = false
         downloading = false; downloadProgress = 0f
         cacheName = null
         voiceRetrySeg = ""
@@ -290,7 +338,13 @@ object AudioBible {
     }
 
     /** Device-voice reader — the bundled chapter text, spoken by the
-     *  platform voice, fully offline, for every translation / book / verse. */
+     *  platform voice, fully offline, for every translation / book / verse.
+     *  The native batch queue ([ttsSpeakBatch]) is preferred: the WHOLE
+     *  chapter goes into ONE platform utterance queue — gapless segment
+     *  boundaries (the old speak→stop→speak per-segment driving chopped
+     *  word tails: the "glitching voice"), one voice for the whole chapter,
+     *  one audio-session activation, word-boundary pause/resume. Platforms
+     *  without a batch engine (Android) keep the sequential loop below. */
     private fun startVoice(t: String, verses: List<BibleVerse>) {
         segments = voiceSegments(verses)
         if (segments.isEmpty()) {
@@ -304,7 +358,65 @@ object AudioBible {
         voiceSeg = 0
         segCount = segments.size
         playing = true
-        playJob = scope.launch { voiceLoop() }
+        if (!speakBatchFrom(0)) {
+            playJob = scope.launch { voiceLoop() }
+        } else {
+            armBatchWatchdog()
+        }
+    }
+
+    /** Enqueue [segments] from [from] into the native queue. Returns false
+     *  when the platform has no batch engine — the caller falls back to the
+     *  sequential [voiceLoop]. */
+    private fun speakBatchFrom(from: Int): Boolean {
+        val ok = ttsSpeakBatch(
+            segments, from, langTag, speed,
+            onSegmentDone = { done -> voiceSeg = (done + 1).coerceAtMost(segCount) },
+            onAllDone = {
+                if (playing) { // finished the whole chapter
+                    playing = false
+                    voiceSeg = 0
+                }
+            },
+        )
+        voiceBatch = ok
+        return ok
+    }
+
+    /** Batch-mode watchdog — the sequential loop's bounded-stall guard, for
+     *  the native queue. An external interruption (phone call, Siri, audio
+     *  route change) cancels the queue SILENTLY: no didFinish ever fires, no
+     *  handler runs, the bar shows "playing" with no voice. The watchdog
+     *  re-enqueues from the current segment when nothing has completed for
+     *  longer than that segment's speech budget (same 8 chars/s + 8 s slack
+     *  rule as [voiceLoop] — a real voice always finishes well inside it).
+     *  pause() cancels this loop first, so a held pause never re-enqueues. */
+    private fun armBatchWatchdog() {
+        playJob?.cancel()
+        playJob = scope.launch { batchWatchdog() }
+    }
+
+    private suspend fun batchWatchdog() {
+        var last = voiceSeg
+        var idleMs = 0L
+        while (playing && voiceBatch) {
+            delay(1000)
+            if (!playing || !voiceBatch) return
+            val seg = voiceSeg.coerceAtMost(segCount)
+            if (seg >= segCount) return // nothing left to guard
+            if (seg != last) { last = seg; idleMs = 0; continue }
+            idleMs += 1000
+            val budgetMs = (((segments[seg].length * 1000.0 / 8) / speed) + 8000.0)
+                .coerceIn(12_000.0, 150_000.0).toLong()
+            if (idleMs >= budgetMs) {
+                // stalled — rebuild the queue from the current segment
+                ttsStop()
+                voiceHeld = false
+                speakBatchFrom(seg.coerceIn(0, (segCount - 1).coerceAtLeast(0)))
+                last = voiceSeg
+                idleMs = 0
+            }
+        }
     }
 
     /* recorded mode: tick the real position/duration while playing, stop at

@@ -342,6 +342,22 @@ actual fun ttsStop() {
     }
 }
 
+/* No native batch engine on Android — the sequential QUEUE_ADD loop in
+ * AudioBible (each segment awaited before the next is enqueued, never
+ * flushed mid-utterance) stays the voice path, unchanged. */
+actual fun ttsSpeakBatch(
+    segments: List<String>,
+    from: Int,
+    langTag: String,
+    rate: Float,
+    onSegmentDone: (Int) -> Unit,
+    onAllDone: () -> Unit,
+): Boolean = false
+
+actual fun ttsPauseSpeech(): Boolean = false /* sequential path pauses via ttsStop */
+
+actual fun ttsResumeSpeech() { /* sequential path resumes via voiceLoop */ }
+
 /* Offline fast-path for the Audio Bible: ConnectivityManager's active network
  * with an INTERNET capability. Pure hint — any failure reads as "offline"
  * (the caller then skips the doomed download and speaks the bundled text). */

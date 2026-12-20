@@ -71,6 +71,40 @@ expect fun ttsSpeak(text: String, langTag: String, rate: Float = 1f, onDone: (()
 /** Stops any in-flight text-to-speech playback. */
 expect fun ttsStop()
 
+/* ── native batch voice queue (the "glitching voice" fix) ────────────────
+ * The device-voice reader used to drive the TTS engine one segment at a
+ * time from Kotlin (speak → await callback → stop → speak …): every segment
+ * boundary re-triggered the audio session and stopped the synthesizer,
+ * chopping word tails — the "glitching voice" heard on every translation.
+ *
+ * [ttsSpeakBatch] hands the WHOLE chapter to the platform's native queue in
+ * one call (iOS AVSpeechSynthesizer queues utterances natively — gapless
+ * boundaries, one voice for the whole chapter, one session activation).
+ * Platforms without a batch engine (Android — whose sequential QUEUE_ADD
+ * loop is already gap-free: each segment is awaited before the next is
+ * enqueued, never flushed mid-utterance) return false and the caller keeps
+ * the proven sequential loop. */
+expect fun ttsSpeakBatch(
+    segments: List<String>,
+    from: Int,
+    langTag: String,
+    rate: Float,
+    onSegmentDone: (index: Int) -> Unit,
+    onAllDone: () -> Unit,
+): Boolean
+
+/** Word-boundary pause of a native batch queue — nothing is cancelled, so
+ *  resume continues MID-SENTENCE (the old sequential pause cancelled the
+ *  utterance and replayed the whole segment from its start). Returns TRUE
+ *  when the queue is HELD mid-utterance (resume = continueSpeaking); FALSE
+ *  when the pause landed in an inter-utterance gap (the helper then CLEARS
+ *  the queue instead — the caller re-enqueues from the current segment on
+ *  resume). No-op returning false on Android (its loop stops and re-drives). */
+expect fun ttsPauseSpeech(): Boolean
+
+/** Resumes a word-boundary-paused native batch queue. No-op on Android. */
+expect fun ttsResumeSpeech()
+
 /** True when the OS reports a usable data network. The Audio Bible uses it
  *  for the OFFLINE FAST-PATH: with no network the chapter download can never
  *  succeed, so instead of sitting on "Loading…" for the connect timeout the

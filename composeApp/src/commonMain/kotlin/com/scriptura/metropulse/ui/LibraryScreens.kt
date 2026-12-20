@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.core.Bookmark
-import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.MyNote
 import com.scriptura.metropulse.core.RichNoteSpan
@@ -434,9 +434,9 @@ fun NotesScreen(store: ScripturaStore, dark: Boolean, onBack: () -> Unit, onRead
     fun refresh() { notes = store.myNotes() }
 
     // system back pops the note editor / dialogs like the on-screen back
-    PlatformBackHandler(enabled = editorStack.isNotEmpty()) { editorStack.removeAt(editorStack.lastIndex) }
-    PlatformBackHandler(enabled = editorStack.isEmpty() && confirmDeleteNote != null) { confirmDeleteNote = null }
-    PlatformBackHandler(enabled = editorStack.isEmpty() && menuNote != null) { menuNote = null }
+    ScBackHandler(enabled = editorStack.isNotEmpty()) { editorStack.removeAt(editorStack.lastIndex) }
+    ScBackHandler(enabled = editorStack.isEmpty() && confirmDeleteNote != null) { confirmDeleteNote = null }
+    ScBackHandler(enabled = editorStack.isEmpty() && menuNote != null) { menuNote = null }
 
     /* ── editor view (stack top) ── */
     if (editorStack.isNotEmpty()) {

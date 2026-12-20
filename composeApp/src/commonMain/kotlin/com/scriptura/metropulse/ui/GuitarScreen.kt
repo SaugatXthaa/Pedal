@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.core.SettingsStore
-import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.tuner.TunerController
 
 /* Guitar tab — the Tuner ONLY (user: "from tuner tabs remove the chords and
@@ -61,8 +61,8 @@ fun GuitarScreen(
     /* BACK GESTURE (user request): the gesture walks the in-app stack —
      * full-screen mode first, then Chords/Metronome back to the Tuner. The
      * App root's handler then takes the Guitar tab back to Home. */
-    PlatformBackHandler(enabled = full) { full = false }
-    PlatformBackHandler(enabled = !full && view != "tuner") { view = "tuner" }
+    ScBackHandler(enabled = full) { full = false }
+    ScBackHandler(enabled = !full && view != "tuner") { view = "tuner" }
 
     Column(Modifier.fillMaxSize().background(scColors().background)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {

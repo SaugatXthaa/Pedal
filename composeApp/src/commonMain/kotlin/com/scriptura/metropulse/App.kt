@@ -51,6 +51,7 @@ import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.exitApp
 import com.scriptura.metropulse.core.isIosDevice
+import com.scriptura.metropulse.core.BackStack
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.PlatformBackHandler
 import com.scriptura.metropulse.core.ScL10n
@@ -172,13 +173,18 @@ fun App() {
     var screen by remember { mutableStateOf(AppScreen.MAIN) }
 
     /* ── BACK GESTURE NAVIGATION (user request) ────────────────────────
-     * The system back gesture (Android) / left-edge swipe (iOS) walks the
-     * SAME in-app stack as the on-screen back buttons: open sidebar →
-     * header screens (settings/search) → overlays (favorites/notes) →
-     * non-home tabs → Home. At Home, Android shows the "press back again
-     * to close" confirmation below the footer — a second gesture within
-     * 2.5 s closes the app; the hint auto-disappears. iOS never exits
-     * programmatically (Apple policy), so it only navigates. */
+     * The system back gesture (Android) / left-edge swipe (iOS) walks ONE
+     * shared stack, deepest layer first:
+     *   1. every screen's own layers, via the ScBackHandler registry
+     *      (BackStack) — songs lyrics → songs list at the EXACT scroll,
+     *      metronome/tuner sheets, bible pickers, settings sheets, notes
+     *      editor, tuner pickers… — identical on BOTH platforms;
+     *   2. the App-level states: open sidebar → header screens
+     *      (settings/search) → overlays (favorites/notes) → non-home tabs
+     *      → Home. At Home, Android shows the "press back again to close"
+     *      confirmation below the footer — a second gesture within 2.5 s
+     *      closes the app; the hint auto-disappears. iOS never exits
+     *      programmatically (Apple policy), so it only navigates. */
     var exitArmedAt by remember { mutableStateOf(0L) }
     fun appBack(): Boolean = when {
         sidebarOpen -> { sidebarOpen = false; true }
@@ -187,11 +193,13 @@ fun App() {
         tab != AppTab.DAILY -> { tab = AppTab.DAILY; true }
         else -> false
     }
-    // registered BEFORE the content — Compose gives priority to the most
-    // recently composed enabled handler, so screens' own back handlers
-    // (tuner picker, metronome sheets, songs menu…) win over the App level
-    PlatformBackHandler(enabled = true) {
-        if (appBack()) {
+    // the ONE platform back entry point (Android: system gesture/button; iOS:
+    // the edge-swipe observer below feeds the same lambda). It pops the
+    // shared screen-level stack FIRST — the same resolution order Android's
+    // per-screen BackHandlers used to give — then falls back to the
+    // App-level walk. */
+    fun onSystemBack() {
+        if (BackStack.pop() || appBack()) {
             exitArmedAt = 0
         } else if (!isIosDevice) {
             val now = epochMillis()
@@ -199,6 +207,7 @@ fun App() {
             else exitArmedAt = now
         }
     }
+    PlatformBackHandler(enabled = true) { onSystemBack() }
 
     val theme = scripturaTheme(dark, pal)
 
@@ -277,9 +286,10 @@ fun App() {
                 .fillMaxSize()
                 .background(theme.background)
                 .statusBarsPadding()
-                // iOS edge-swipe back: same stack as Android's back gesture
-                // (observational — never consumes, child scrolling unaffected)
-                .then(if (isIosDevice) Modifier.iosEdgeSwipeBack { appBack() } else Modifier),
+                // iOS edge-swipe back: pops the SAME shared stack the Android
+                // system gesture pops (screen layers first — lyrics → songs
+                // list at the exact scroll — then the app-level walk)
+                .then(if (isIosDevice) Modifier.iosEdgeSwipeBack { onSystemBack() } else Modifier),
         ) {
             Column(
                 Modifier

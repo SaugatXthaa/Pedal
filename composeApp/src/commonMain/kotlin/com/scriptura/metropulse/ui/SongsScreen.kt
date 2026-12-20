@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.audioPreparePlayback
 import com.scriptura.metropulse.core.ScripturaStore
 import com.scriptura.metropulse.core.ne
-import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.ScL10n
 import com.scriptura.metropulse.core.ScBody
 import com.scriptura.metropulse.core.ScDisplay
@@ -161,7 +161,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
     }
 
     // system back closes the songs menu sheet first
-    PlatformBackHandler(enabled = showMenu) { showMenu = false }
+    ScBackHandler(enabled = showMenu) { showMenu = false }
 
     val q = query.trim().lowercase()
     val filtered = remember(songs, mode, category, artist, q) {
@@ -596,10 +596,10 @@ private fun SongDetail(song: SongEntry, onClose: () -> Unit) {
      * sheet → ⋮ menu → the detail itself — and only then reaches the App
      * root's handler. The list stays composed underneath the detail, so its
      * LazyColumn keeps the exact scroll offset and song order on return. */
-    PlatformBackHandler(enabled = true) { onClose() }
-    PlatformBackHandler(enabled = menuOpen) { menuOpen = false }
-    PlatformBackHandler(enabled = showSettings) { showSettings = false }
-    PlatformBackHandler(enabled = tappedChord != null) { tappedChord = null }
+    ScBackHandler(enabled = true) { onClose() }
+    ScBackHandler(enabled = menuOpen) { menuOpen = false }
+    ScBackHandler(enabled = showSettings) { showSettings = false }
+    ScBackHandler(enabled = tappedChord != null) { tappedChord = null }
 
     Box(Modifier.fillMaxSize().background(scColors().background)) {
         Column(Modifier.fillMaxSize()) {

@@ -45,7 +45,7 @@ import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.setKeepScreenAwake
-import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.update.UpdateCenter
 import kotlinx.coroutines.launch
 
@@ -82,8 +82,8 @@ fun SettingsScreen(
     /* BACK GESTURE (user request): the settings screen closes its own layers
      * first — the App Updates sheet, then the full-screen Translations
      * picker — before the App root's handler pops back to the previous tab. */
-    PlatformBackHandler(enabled = showUpdates) { showUpdates = false }
-    PlatformBackHandler(enabled = showTranslations) { showTranslations = false }
+    ScBackHandler(enabled = showUpdates) { showUpdates = false }
+    ScBackHandler(enabled = showTranslations) { showTranslations = false }
 
     if (showTranslations) {
         TranslationsScreen(dark, onClose = { showTranslations = false })

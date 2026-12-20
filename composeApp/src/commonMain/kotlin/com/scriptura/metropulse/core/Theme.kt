@@ -5,7 +5,16 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
 /* MetroPulse palettes — ported from the web app THEMES + METAL overrides.
- * Two palettes (COLD BLUES / METAL) × two modes (dark / light). */
+ * Two palettes (COLD BLUES / METAL) × two modes (dark / light).
+ *
+ * DARK retint (user: "metronome is not adopting dark mode"): the old dark
+ * palettes were MEDIUM surfaces (slate-blue #59699A / steel #54606F) lifted
+ * from the web design — next to the app's deep navy dark mode they read as
+ * a light screen that ignores the theme. The dark palettes now use the SAME
+ * tokens as the app's dark mode (Scriptura bg #0B111E / card #111827 and
+ * METAL #10151B / #181F27), so the metronome genuinely looks dark like
+ * every other section; layout, geometry, accents and the light mode stay
+ * untouched. */
 
 data class MetroPalette(
     val bg: Color,
@@ -20,9 +29,9 @@ data class MetroPalette(
 )
 
 private val COLD_DARK = MetroPalette(
-    bg = Color(0xFF59699A), sheet = Color(0xFF4B5A88), ink = Color(0xFFFFFFFF),
+    bg = Color(0xFF0B111E), sheet = Color(0xFF111827), ink = Color(0xFFFFFFFF),
     dim = Color(0xB3FFFFFF), faint = Color(0x59FFFFFF),
-    acc = Color(0xFF8FE7F7), knobHi = Color(0xFF6878A6), knobLo = Color(0xFF4C5B8D),
+    acc = Color(0xFF8FE7F7), knobHi = Color(0xFF1F2B47), knobLo = Color(0xFF121B30),
     tick = Color(0x66FFFFFF),
 )
 
@@ -34,9 +43,9 @@ private val COLD_LIGHT = MetroPalette(
 )
 
 private val METAL_DARK = MetroPalette(
-    bg = Color(0xFF54606F), sheet = Color(0xFF47525F), ink = Color(0xFFFFFFFF),
+    bg = Color(0xFF10151B), sheet = Color(0xFF181F27), ink = Color(0xFFFFFFFF),
     dim = Color(0xB3FFFFFF), faint = Color(0x59FFFFFF),
-    acc = Color(0xFF8FE7F7), knobHi = Color(0xFF67737F), knobLo = Color(0xFF4B5663),
+    acc = Color(0xFF8FE7F7), knobHi = Color(0xFF27313D), knobLo = Color(0xFF171E26),
     tick = Color(0x66FFFFFF),
 )
 

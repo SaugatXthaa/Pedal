@@ -67,7 +67,7 @@ import com.scriptura.metropulse.core.ClickType
 import com.scriptura.metropulse.core.EQ_DEFS
 import com.scriptura.metropulse.core.EqValues
 import com.scriptura.metropulse.core.MetroPalette
-import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.SettingsStore
 import com.scriptura.metropulse.core.TS_BEATS
 import com.scriptura.metropulse.core.TS_LIST
@@ -186,7 +186,7 @@ fun MetronomeScreen(
     Box(Modifier.fillMaxSize().background(palette.bg)) {
         // system back closes the metronome's option sheets / the
         // modify-sound screen first
-        PlatformBackHandler(enabled = sheet != null || modOpen) {
+        ScBackHandler(enabled = sheet != null || modOpen) {
             sheet = null
             modOpen = false
         }
