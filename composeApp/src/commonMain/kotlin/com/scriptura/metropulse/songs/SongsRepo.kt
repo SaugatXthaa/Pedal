@@ -79,6 +79,45 @@ object SongsRepo {
     private const val INDEX_CACHE = "songs_index_v4.json"
     private val LEGACY_INDEX_CACHES = listOf("songs_index.json", "songs_index_v3.json")
 
+    /** Lyric-book cache files carry a GENERATION suffix. Builds before this
+     *  release cached the books under "songs_lyr_<book>.json"; devices that
+     *  updated could keep an old or partially-written book file that still
+     *  parses as valid JSON — every id lookup inside it then missed and was
+     *  memoized forever ("Lyrics not found" for every song, surviving
+     *  restarts). A fresh name forces one clean refetch per install; the
+     *  legacy files are deleted on the next library load. */
+    private fun bookCacheName(book: String) = "songs_lyr2_$book.json"
+    private val LEGACY_BOOK_CACHES = BOOKS.map { "songs_lyr_$it.json" }
+
+    /** Book fetch with ONE automatic retry — a flaky mobile network must not
+     *  blank a whole songbook because a single multi-MB read timed out. */
+    private suspend fun fetchBookWithRetry(book: String): String? {
+        val url = "$SONGS_BASE/lyrics-$book.json"
+        return httpGetString(url, BOOK_READ_TIMEOUT_MS)
+            ?: httpGetString(url, BOOK_READ_TIMEOUT_MS)
+    }
+
+    /** Parses a downloaded/cached book JSON into id → lyrics entries. Null
+     *  when the content is not valid JSON (never trust such a file). */
+    private fun expandBookJson(json: String): MutableMap<String, SongLyrics?>? {
+        val node = parseJson(json) ?: return null
+        val expanded = mutableMapOf<String, SongLyrics?>()
+        (node.asObjMap() ?: emptyMap()).forEach { (id, entry) ->
+            expanded[id] = parseLyrics(entry)
+        }
+        return expanded
+    }
+
+    /** "Retry lyrics" path (song detail): drops the book's cached file and
+     *  every memoized lookup so the next [lyrics] call does a clean fetch. */
+    suspend fun refreshBook(book: String) = mutex.withLock {
+        lyricsMemo.clear()
+        bookLyrics.remove(book)
+        bookSnapshot = bookLyrics.toMap()
+        cacheDeleteFile(bookCacheName(book))
+        LEGACY_BOOK_CACHES.forEach { cacheDeleteFile(it) }
+    }
+
     private var index: List<SongEntry>? = null
     private val lyricsMemo = mutableMapOf<String, SongLyrics?>()
 
@@ -114,6 +153,9 @@ object SongsRepo {
      *  mid-preload only ever waits for one book. Never throws; failures just
      *  leave the book to load on demand. */
     suspend fun preloadBooks(first: String? = null) {
+        // one-time cleanup: the pre-1.35.0 book cache files are stale on
+        // every device that updates — delete them so nothing old lingers
+        LEGACY_BOOK_CACHES.forEach { cacheDeleteFile(it) }
         val ordered = buildList {
             if (first != null && BOOKS.contains(first)) add(first)
             BOOKS.forEach { if (it != first) add(it) }
@@ -122,14 +164,22 @@ object SongsRepo {
         suspend fun loadBook(book: String) {
             if (bookSnapshot.containsKey(book)) return // plain read: worst case redundant work
             val map = mutableMapOf<String, SongLyrics?>()
-            val json = cacheReadFile("songs_lyr_$book.json")
-                ?: httpGetString("$SONGS_BASE/lyrics-$book.json", BOOK_READ_TIMEOUT_MS)
-                ?: return
-            cacheWriteFile("songs_lyr_$book.json", json)
-            val node = parseJson(json) ?: return
-            (node.asObjMap() ?: emptyMap()).forEach { (id, entry) ->
-                map[id] = parseLyrics(entry)
+            var json = cacheReadFile(bookCacheName(book))
+            // a cached book that does not parse is DELETED, never trusted —
+            // and the network is always tried afterwards (the old chain
+            // silently gave up for the whole session on a corrupt cache)
+            if (json != null && expandBookJson(json) == null) {
+                cacheDeleteFile(bookCacheName(book))
+                json = null
             }
+            if (json == null) {
+                json = fetchBookWithRetry(book) ?: return
+            }
+            val expanded = expandBookJson(json) ?: return
+            // cache only content that parsed — a bad download must never
+            // poison the disk cache for later runs
+            cacheWriteFile(bookCacheName(book), json)
+            expanded.forEach { (id, entry) -> map[id] = entry }
             mutex.withLock {
                 if (bookLyrics.containsKey(book)) return@withLock
                 bookLyrics[book] = map
@@ -219,7 +269,8 @@ object SongsRepo {
         remoteAvailable = false
         cacheDeleteFile(INDEX_CACHE)
         LEGACY_INDEX_CACHES.forEach { cacheDeleteFile(it) }
-        BOOKS.forEach { cacheDeleteFile("songs_lyr_$it.json") }
+        BOOKS.forEach { cacheDeleteFile(bookCacheName(it)) }
+        LEGACY_BOOK_CACHES.forEach { cacheDeleteFile(it) }
         val fresh = songIndexLocked(force = true)
         fresh.size > SEED_SONGS.size
     }
@@ -290,37 +341,34 @@ object SongsRepo {
             }
         }
 
-        val name = "songs_lyr_${song.book}.json"
+        val name = bookCacheName(song.book)
 
         // 1) disk cache — self-healing; parse the whole book once and expand
-        //    every entry so later lookups (and preloadBooks) never re-parse it
+        //    every entry so later lookups (and preloadBooks) never re-parse it.
+        //    A cached book that does not parse OR parses but does not contain
+        //    this song's id is STALE (older data generation / bad download):
+        //    delete it and let the network decide — the old code memoized a
+        //    permanent miss here, which blanked every song until a manual
+        //    cache clear (the "Lyrics not found for every song" report).
         cacheReadFile(name)?.let { json ->
-            val node = parseJson(json)
-            if (node == null) {
-                cacheDeleteFile(name)
-            } else {
-                val expanded = mutableMapOf<String, SongLyrics?>()
-                (node.asObjMap() ?: emptyMap()).forEach { (id, entry) ->
-                    expanded[id] = parseLyrics(entry)
-                }
+            val expanded = expandBookJson(json)
+            if (expanded != null && expanded.containsKey(song.id)) {
                 bookLyrics[song.book] = expanded
                 bookSnapshot = bookLyrics.toMap()
-                val l = expanded[song.id]
-                lyricsMemo[song.id] = l // may be null: valid book without this id — stable miss
+                val l = expanded[song.id]!!
+                lyricsMemo[song.id] = l
                 return l
             }
+            cacheDeleteFile(name)
         }
 
-        // 2) network — transient failure stays un-memoized so it retries
-        val json = httpGetString("$SONGS_BASE/lyrics-${song.book}.json", BOOK_READ_TIMEOUT_MS)
-            ?: return null
-        val node = parseJson(json)
-        if (node == null) return null
+        // 2) network — one automatic retry for a transient timeout; a failure
+        //    stays un-memoized so the next open retries. Only a book fetched
+        //    fresh that genuinely lacks the id is a stable miss.
+        val json = fetchBookWithRetry(song.book) ?: return null
+        val expanded = expandBookJson(json) ?: return null
+        // cache only content that parsed
         cacheWriteFile(name, json)
-        val expanded = mutableMapOf<String, SongLyrics?>()
-        (node.asObjMap() ?: emptyMap()).forEach { (id, entry) ->
-            expanded[id] = parseLyrics(entry)
-        }
         bookLyrics[song.book] = expanded
         bookSnapshot = bookLyrics.toMap()
         val l = expanded[song.id]
