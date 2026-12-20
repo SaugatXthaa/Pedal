@@ -114,6 +114,14 @@ if [ -d "$HERE/Resources/chords" ]; then
   echo "  bundled chord data: $(find "$APP/chords" -name '*.json' | wc -l | tr -d ' ') files, $(du -sh "$APP/chords" | cut -f1)"
 fi
 
+# offline songbook (bundled songs — NSBundle.mainBundle/songs/*.json): the
+# full 4,142-song library + every lyric book, so Songs works fully offline
+if [ -d "$HERE/Resources/songs" ]; then
+  mkdir -p "$APP/songs"
+  cp "$HERE/Resources/songs/"*.json "$APP/songs/"
+  echo "  bundled songbook: $(ls "$APP/songs" | wc -l | tr -d ' ') files, $(du -sh "$APP/songs" | cut -f1)"
+fi
+
 
 if [ -n "$SIGN_IDENTITY" ]; then
   echo "▸ signing (identity: $SIGN_IDENTITY)"

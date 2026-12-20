@@ -11,6 +11,7 @@ import com.scriptura.metropulse.core.cacheWriteFile
 import com.scriptura.metropulse.core.get
 import com.scriptura.metropulse.core.int
 import com.scriptura.metropulse.core.parseJson
+import com.scriptura.metropulse.core.bundledTextAsset
 import com.scriptura.metropulse.core.str
 import com.scriptura.metropulse.update.httpGetString
 import kotlinx.coroutines.Dispatchers
@@ -18,11 +19,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/* Songbook data layer — the 1,987-song Nepali worship songbook plus the
- * English songs book live in this repo (work/scriptura/public/songs JSON
- * files) and are fetched on demand from raw.githubusercontent.com, then
- * cached on disk. When offline, the 5 embedded SEED_SONGS always work, plus
- * anything already cached. */
+/* Songbook data layer — the full 4,142-song library (Nepali worship books,
+ * English and Tagalog songs) lives in this repo (work/scriptura/public/songs
+ * JSON files) AND is bundled inside the app itself (Android assets/songs/,
+ * iOS .app bundle songs/ — copied by iosApp/build-ipa.sh and
+ * build-kt-ipa.sh) — every song and lyric therefore works fully OFFLINE from
+ * the very first launch, with no fetch that can fail. The repo copies remain
+ * a freshness fallback for the index so a manual "Reload library" can still
+ * pick up post-release additions when online. */
 
 data class SongEntry(
     val id: String,
@@ -72,22 +76,20 @@ object SongsRepo {
      *  the web app's Nepali books) plus the Tagalog book. */
     val BOOKS = listOf("english", "tagalog", "bhajan", "songs", "chorus", "kids")
 
-    /** Cache file for the song index. VERSIONED name: builds before the
-     *  Tagalog-songs release cached the pre-Tagalog index under
-     *  "songs_index_v3.json"; a fresh name forces one clean refetch per
-     *  install so the new book appears without a manual "Reload library". */
-    private const val INDEX_CACHE = "songs_index_v4.json"
-    private val LEGACY_INDEX_CACHES = listOf("songs_index.json", "songs_index_v3.json")
-
-    /** Lyric-book cache files carry a GENERATION suffix. Builds before this
-     *  release cached the books under "songs_lyr_<book>.json"; devices that
-     *  updated could keep an old or partially-written book file that still
-     *  parses as valid JSON — every id lookup inside it then missed and was
-     *  memoized forever ("Lyrics not found" for every song, surviving
-     *  restarts). A fresh name forces one clean refetch per install; the
+    /** Cache file for the song index. VERSIONED name: builds before this
+     *  release cached the index under "songs_index_v4.json"; a fresh name
+     *  forces every device that updates to drop the old generation and pick
+     *  up the current one (now served instantly from the bundled copy). The
      *  legacy files are deleted on the next library load. */
-    private fun bookCacheName(book: String) = "songs_lyr2_$book.json"
-    private val LEGACY_BOOK_CACHES = BOOKS.map { "songs_lyr_$it.json" }
+    private const val INDEX_CACHE = "songs_index_v5.json"
+    private val LEGACY_INDEX_CACHES = listOf("songs_index.json", "songs_index_v3.json", "songs_index_v4.json")
+
+    /** Lyric-book cache files carry a GENERATION suffix, for the same reason
+     *  as [INDEX_CACHE]: a device that updates must never keep serving an old
+     *  generation of a book when the release ships a new one. The legacy
+     *  files are deleted on the next library load. */
+    private fun bookCacheName(book: String) = "songs_lyr3_$book.json"
+    private val LEGACY_BOOK_CACHES = BOOKS.flatMap { listOf("songs_lyr_$it.json", "songs_lyr2_$it.json") }
 
     /** Book fetch with ONE automatic retry — a flaky mobile network must not
      *  blank a whole songbook because a single multi-MB read timed out. */
@@ -95,6 +97,28 @@ object SongsRepo {
         val url = "$SONGS_BASE/lyrics-$book.json"
         return httpGetString(url, BOOK_READ_TIMEOUT_MS)
             ?: httpGetString(url, BOOK_READ_TIMEOUT_MS)
+    }
+
+    /* ---- Bundled songbook (offline guarantee) ---------------------------
+     *  Same mechanism as the offline bible packs: the release ships every
+     *  songs JSON INSIDE the app binary (Android assets/, iOS .app bundle —
+     *  copied by iosApp/build-ipa.sh and build-kt-ipa.sh). These reads never
+     *  touch the network, cannot time out and cannot 404 — the full song
+     *  list and every lyric book are available offline, instantly, every
+     *  time. */
+
+    private fun bundledIndexJson(): String? = bundledTextAsset("songs/index.json")
+
+    private fun bundledBookJson(book: String): String? =
+        bundledTextAsset("songs/lyrics-$book.json")
+
+    /** Parses the bundled index into the merged library (seeds first), or
+     *  null when the bundled copy is somehow unavailable/unparseable. */
+    private fun mergedFromBundled(seed: List<SongEntry>): List<SongEntry>? {
+        val json = bundledIndexJson() ?: return null
+        val entries = parseJson(json)?.let { parseIndex(it) } ?: return null
+        if (entries.isEmpty()) return null
+        return seed + entries.filter { r -> seed.none { it.id == r.id } }
     }
 
     /** Parses a downloaded/cached book JSON into id → lyrics entries. Null
@@ -160,25 +184,31 @@ object SongsRepo {
             if (first != null && BOOKS.contains(first)) add(first)
             BOOKS.forEach { if (it != first) add(it) }
         }
-        // suspend: the disk/network reads below are suspending calls
+        // suspend: the disk/bundled/network reads below are suspending calls
         suspend fun loadBook(book: String) {
             if (bookSnapshot.containsKey(book)) return // plain read: worst case redundant work
             val map = mutableMapOf<String, SongLyrics?>()
             var json = cacheReadFile(bookCacheName(book))
             // a cached book that does not parse is DELETED, never trusted —
-            // and the network is always tried afterwards (the old chain
-            // silently gave up for the whole session on a corrupt cache)
+            // and the bundled/network source is always tried afterwards (the
+            // old chain silently gave up for the whole session on a corrupt cache)
             if (json != null && expandBookJson(json) == null) {
                 cacheDeleteFile(bookCacheName(book))
                 json = null
+            }
+            var fromBundled = false
+            if (json == null) {
+                json = bundledBookJson(book)
+                fromBundled = json != null
             }
             if (json == null) {
                 json = fetchBookWithRetry(book) ?: return
             }
             val expanded = expandBookJson(json) ?: return
-            // cache only content that parsed — a bad download must never
-            // poison the disk cache for later runs
-            cacheWriteFile(bookCacheName(book), json)
+            // cache only downloaded content that parsed — a bad download must
+            // never poison the disk cache for later runs; the bundled copy
+            // needs no cache (it is inside the app and always available)
+            if (!fromBundled) cacheWriteFile(bookCacheName(book), json)
             expanded.forEach { (id, entry) -> map[id] = entry }
             mutex.withLock {
                 if (bookLyrics.containsKey(book)) return@withLock
@@ -217,8 +247,10 @@ object SongsRepo {
      *  Resilience rules (each one fixes a real "songs not showing" failure):
      *  1. A cached index that fails to parse is DELETED, never trusted — a
      *     truncated cache file used to poison the app until cache clear.
-     *  2. When the cache is unusable the network is always tried.
-     *  3. When the network fails too, the previous index (if any) is kept;
+     *  2. When the cache is unusable the BUNDLED library (inside the app)
+     *     is used — the full songbook works offline on every fresh install.
+     *  3. When even the bundled copy is unavailable the network is tried.
+     *  4. When the network fails too, the previous index (if any) is kept;
      *     otherwise the offline seeds are returned WITHOUT memoizing, so the
      *     very next call retries instead of showing 5 songs for the session. */
     private suspend fun songIndexLocked(force: Boolean): List<SongEntry> {
@@ -239,7 +271,21 @@ object SongsRepo {
             }
         }
 
-        // 2) network
+        // 2) BUNDLED — the release ships the whole songbook inside the app, so
+        //    the full library is there offline from the very first launch: no
+        //    fetch that can time out or 404 (the exact failure that used to
+        //    leave fresh installs on the 5 seed songs). Skipped on force: a
+        //    reload wants the freshest remote data first (step 3) — and when
+        //    that fetch fails offline, step 4 still falls back to bundled.
+        if (!force) {
+            mergedFromBundled(seed)?.let { merged ->
+                remoteAvailable = true
+                index = merged
+                return merged
+            }
+        }
+
+        // 3) network
         val json = httpGetString("$SONGS_BASE/index.json", BOOK_READ_TIMEOUT_MS)
         if (json != null) {
             val entries = parseJson(json)?.let { parseIndex(it) } ?: emptyList()
@@ -252,15 +298,23 @@ object SongsRepo {
             }
         }
 
-        // 3) unreachable — retry on the next call instead of caching the failure
+        // 4) unreachable — even a forced reload must not collapse to the 5
+        //    seeds when the network is down: the bundled library is always
+        //    there. Retry on the next call instead of caching the failure.
         remoteAvailable = false
+        mergedFromBundled(seed)?.let { merged ->
+            remoteAvailable = true
+            index = merged
+            return merged
+        }
         index?.let { return it }
         return seed
     }
 
     /** "Reload library": drops every cached songbook file + memoized state so
-     *  the next read refetches fresh data from the repo. Returns true when
-     *  fresh remote data actually arrived. */
+     *  the next read picks up the freshest data — the network index when
+     *  online, the bundled library (always present) when offline. Returns
+     *  true when the full library actually loaded. */
     suspend fun hardRefresh(): Boolean = mutex.withLock {
         index = null
         lyricsMemo.clear()
@@ -362,7 +416,21 @@ object SongsRepo {
             cacheDeleteFile(name)
         }
 
-        // 2) network — one automatic retry for a transient timeout; a failure
+        // 2) bundled book — the release ships every lyric book inside the app,
+        //    so an on-demand open works offline too (no network, no timeout)
+        bundledBookJson(song.book)?.let { json ->
+            val expanded = expandBookJson(json)
+            if (expanded != null) {
+                bookLyrics[song.book] = expanded
+                bookSnapshot = bookLyrics.toMap()
+                expanded[song.id]?.let { l ->
+                    lyricsMemo[song.id] = l
+                    return l
+                }
+            }
+        }
+
+        // 3) network — one automatic retry for a transient timeout; a failure
         //    stays un-memoized so the next open retries. Only a book fetched
         //    fresh that genuinely lacks the id is a stable miss.
         val json = fetchBookWithRetry(song.book) ?: return null
