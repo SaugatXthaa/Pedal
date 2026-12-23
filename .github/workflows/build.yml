@@ -107,6 +107,10 @@ jobs:
           xcrun -sdk iphoneos clang++ $FLAGS -x objective-c++ -fvisibility=hidden -c ios/CoreAudioEngine.mm -o CoreAudioEngine.o
           xcrun -sdk iphoneos libtool -static -o ios/librigdsp.a RigEngine.o Effects.o NamModel.o IRLoader.o CoreAudioEngine.o
           ls -la ios/librigdsp.a
+          # libraryPaths in the .def resolve against the cinterop process CWD
+          # (not the .def dir), so the search path must be ABSOLUTE:
+          sed -i.bak "s|libraryPaths = .*|libraryPaths = $PWD/ios|" ios/RigEngineCABI.def && rm -f ios/RigEngineCABI.def.bak
+          grep -n "libraryPaths" ios/RigEngineCABI.def
 
       - uses: actions/setup-java@v5
         with:
