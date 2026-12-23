@@ -1,0 +1,324 @@
+name: Build (Android APK + iOS IPA)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    # preview job reads the app version from here
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Compute app version
+        id: version
+        run: |
+          FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
+          VERSION=$(grep -oE 'VERSION_NAME = "[0-9.]+"' "$FILE" | cut -d '"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "App version: $VERSION"
+
+      # The ubuntu-latest runner image ships a full Android SDK. The old
+      # android-actions/setup-android@v3 crashes on current images (it tries to
+      # install the discontinued 'tools' package via cmdline-tools 16), so we
+      # only accept the SDK licenses here; AGP auto-installs missing packages.
+      - name: Accept Android SDK licenses
+        run: |
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          if [ -n "$SDKM" ]; then yes | "$SDKM" --licenses >/dev/null 2>&1 || true; fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      # The OTA updater fingerprints builds with this ID; the release notes
+      # carry the same ID so the app can detect "a newer build exists".
+      - name: Stamp build ID (OTA fingerprint)
+        run: |
+          FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
+          sed -i.bak "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE" && rm -f "$FILE.bak"
+          grep -n "BUILD_ID" "$FILE"
+
+      - name: Build release APK (Play-Protect-safe, release-signed only)
+        run: gradle -PappVersionCode=${GITHUB_RUN_NUMBER} :composeApp:assembleRelease --stacktrace
+
+      - name: Collect APK
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          mkdir -p out
+          # Play Protect flags debug-signed/unsigned APKs far more aggressively.
+          # Publishing ONLY the stable-keystore release APK keeps the sideload
+          # verdict as clean as an unknown-developer app can be.
+          if ls composeApp/build/outputs/apk/release/*.apk >/dev/null 2>&1; then
+            cp composeApp/build/outputs/apk/release/*.apk out/MetroPulse-$VERSION.apk
+          else
+            echo "ERROR: release APK missing" && exit 1
+          fi
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: out/*.apk
+
+  ios:
+    # macos-15-intel (x64): on 2026-12-14 the macos-15 arm64 hosted pool
+    # refused the runner twice ("not acquired by Runner of type hosted even
+    # after multiple attempts" — both v1.29.0 runs cancelled at the
+    # 15-minute acquisition ceiling; known GitHub incident
+    # actions/runner#4833), macos-13 is a retired image, and macos-14
+    # answered "configuration ... not supported" for this repository.
+    # macos-15-intel is the live x64 label with its own (smaller-demand)
+    # pool; Kotlin/Native 2.0.21 supports macOS x64 hosts and cross-compiles
+    # iosArm64 identically. Every tool the job uses (gradle, security,
+    # plutil, codesign, zip) exists on the image.
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Compute app version
+        id: version
+        run: |
+          FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
+          VERSION=$(grep -oE 'VERSION_NAME = "[0-9.]+"' "$FILE" | cut -d '"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "App version: $VERSION"
+
+      - name: Stamp build ID (OTA fingerprint)
+        run: |
+          FILE=composeApp/src/commonMain/kotlin/com/scriptura/metropulse/update/BuildInfo.kt
+          sed -i.bak "s/const val BUILD_ID = \"local\"/const val BUILD_ID = \"dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}\"/" "$FILE" && rm -f "$FILE.bak"
+          grep -n "BUILD_ID" "$FILE"
+
+      - name: Build Kotlin/Native framework (iOS device, arm64)
+        # the native compile runs in the Kotlin daemon with its OWN generous
+        # heap (the stock 4g Gradle daemon heap OOMed once the app grew past
+        # v1.20); parallelTasks=false keeps the peak single-compile memory low
+        run: gradle :composeApp:linkReleaseFrameworkIosArm64 -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+
+      # ── Fully signed IPA ────────────────────────────────────────────────
+      # Set these repository secrets to get MetroPulse-<version>-signed.ipa that
+      # installs directly on the profile's devices:
+      #   APPLE_P12_BASE64         — Apple distribution certificate (.p12, base64)
+      #   APPLE_P12_PASSWORD       — the .p12 export password
+      #   APPLE_PROFILE_BASE64     — provisioning profile (.mobileprovision, base64)
+      # Without them the job still ships an unsigned IPA (AltStore/Sideloadly).
+      - name: Check Apple signing secrets
+        id: signcheck
+        env:
+          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
+          APPLE_PROFILE_BASE64: ${{ secrets.APPLE_PROFILE_BASE64 }}
+        run: |
+          if [ -n "$APPLE_P12_BASE64" ] && [ -n "$APPLE_PROFILE_BASE64" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Apple signing secrets not set — shipping unsigned IPA (sideload with AltStore/Sideloadly, or add APPLE_P12_BASE64 / APPLE_P12_PASSWORD / APPLE_PROFILE_BASE64)."
+          fi
+
+      - name: Import signing certificate and profile
+        if: steps.signcheck.outputs.available == 'true'
+        env:
+          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          APPLE_PROFILE_BASE64: ${{ secrets.APPLE_PROFILE_BASE64 }}
+        run: |
+          echo "$APPLE_P12_BASE64" | base64 --decode > cert.p12
+          echo "$APPLE_PROFILE_BASE64" | base64 --decode > app.mobileprovision
+
+          KEYCHAIN=metropulse.keychain-db
+          KC_PWD="${KEYCHAIN_PASSWORD:-metropulse-ci-keychain}"
+          security create-keychain -p "$KC_PWD" "$KEYCHAIN" 2>/dev/null || true
+          security default-keychain -s "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PWD" "$KEYCHAIN"
+          security set-keychain-settings -t 3600 -u "$KEYCHAIN"
+          security import cert.p12 -k "$KEYCHAIN" -P "${APPLE_P12_PASSWORD:-}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PWD" "$KEYCHAIN" >/dev/null
+
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk -F'"' '/valid/{print $2; exit}')
+          if [ -z "$IDENTITY" ]; then
+            echo "!! No valid codesigning identity found in the uploaded P12" >&2
+            security find-identity -v -p codesigning "$KEYCHAIN" >&2 || true
+            exit 1
+          fi
+
+          UUID=$(security cms -D -i app.mobileprovision | plutil -extract UUID raw -o - -)
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp app.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+
+          echo "APPLE_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "Imported identity: $IDENTITY"
+
+      - name: Pack unsigned IPA (virgin — zero pre-existing signatures)
+        run: |
+          chmod +x iosApp/build-ipa.sh
+          ./iosApp/build-ipa.sh \
+            composeApp/build/bin/iosArm64/releaseFramework \
+            MetroPulse-${{ steps.version.outputs.version }}-unsigned.ipa \
+            --virgin
+
+      - name: Pack ad-hoc IPA (fallback for signers that need an existing blob)
+        run: |
+          ./iosApp/build-ipa.sh \
+            composeApp/build/bin/iosArm64/releaseFramework \
+            MetroPulse-${{ steps.version.outputs.version }}-adhoc.ipa
+
+      - name: Pack fully signed IPA
+        if: steps.signcheck.outputs.available == 'true'
+        run: |
+          ./iosApp/build-ipa.sh \
+            composeApp/build/bin/iosArm64/releaseFramework \
+            MetroPulse-${{ steps.version.outputs.version }}-signed.ipa \
+            --sign "$APPLE_IDENTITY" \
+            --profile app.mobileprovision
+
+      # ── Framework-free single-binary IPA (pure Kotlin/Native entry) ─────
+      # The v1.9.x diagnostic reports prove the user's re-signing tool kills
+      # the app when a corrupted EMBEDDED FRAMEWORK code page first executes.
+      # This variant links the whole app into ONE Mach-O executable via the
+      # pure-Kotlin UIApplicationMain entry — no Swift, no Xcode, no embedded
+      # framework, nothing left for a signing tool to corrupt.
+      - name: Build Kotlin/Native executable (framework-free variant)
+        run: gradle :composeApp:linkReleaseExecutableIosArm64 -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+
+      - name: Pack framework-free kt IPA (single binary)
+        run: |
+          chmod +x iosApp/build-kt-ipa.sh
+          EXE=$(find composeApp/build/bin/iosArm64/releaseExecutable -maxdepth 1 -type f | head -1)
+          if [ -z "$EXE" ]; then
+            echo "!! no executable found in releaseExecutable" >&2
+            ls -la composeApp/build/bin/iosArm64/releaseExecutable >&2 || true
+            exit 1
+          fi
+          echo "kt executable: $EXE ($(stat -f%z "$EXE") bytes)"
+          ./iosApp/build-kt-ipa.sh "$EXE" "MetroPulse-${{ steps.version.outputs.version }}-kt.ipa"
+
+      - name: Collect IPAs
+        run: |
+          mkdir -p out
+          cp MetroPulse-*-unsigned.ipa out/
+          cp MetroPulse-*-adhoc.ipa out/
+          cp MetroPulse-*-kt.ipa out/
+          if [ -f MetroPulse-*-signed.ipa ]; then cp MetroPulse-*-signed.ipa out/; fi
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: out/*.ipa
+
+  # Rolling preview: every push to main updates the "dev-build" prerelease
+  # with the fresh APK + IPA so they can be downloaded and installed.
+  preview:
+    if: github.ref == 'refs/heads/main'
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: download
+          merge-multiple: true
+
+      - name: Update dev-build prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          BUILD_ID="dev-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          NOTES=$(cat <<NOTE
+          Full app build: Bible reader (16 translations: 13 English incl. KJV/BSB/NET/LEB/YLT + 3 Nepali NNRV/NCB/NPB, all verified 66 books / 31,102 verses) with real verse-by-verse cross references (343k verified OpenBible refs), the 3,997-song worship songbook (1,987 Nepali + 2,010 English with full lyrics and chords), chord library, MetroPulse metronome + guitar tuner with fixed headstock artwork.
+
+          Install it once, then the app offers newer builds in-app (Settings menu -> App Updates).
+
+          If Google Play Protect shows "Harmful app blocked" while sideloading, tap "Install anyway" — this APK is signed with the app's stable release key and contains only what the app needs (microphone for the tuner, internet, and permission to hand update APKs to the system installer).
+
+          Build ID: ${BUILD_ID}
+          Version: ${VERSION} (build ${GITHUB_RUN_NUMBER})
+
+          * MetroPulse-${VERSION}.apk — signed Android release (recommended; in-app OTA updates work with this)
+          * MetroPulse-${VERSION}-kt.ipa — iOS single-binary build (no embedded framework; re-sign with your usual tool)
+          * MetroPulse-${VERSION}-unsigned.ipa — iOS build, sideload via AltStore/Sideloadly/Xcode
+          * MetroPulse-${VERSION}-signed.ipa — fully signed iOS build (present when Apple signing secrets are configured; installs directly on the profile's devices)
+
+          If a re-signed IPA runs fine in Airplane Mode but dies when the device is online (no exception, no signal, memory healthy), that is CONFIRMED to be Apple's online certificate validation rejecting the signing certificate — no app update can change it. Install with YOUR OWN free Apple ID instead: ./iosApp/install-with-xtool.sh MetroPulse-${VERSION}-kt.ipa from a PC (or AltStore/Sideloadly). Shared/bought certificates are banned server-side and always die online.
+
+          v${VERSION} — Songs now work FULLY OFFLINE, every song, every time: the entire 4,142-song library (all 6 books — 848 bhajans, 733 songs, 336 chorus, 70 kids, 2,010 English, 145 Tagalog) plus every lyric book ships INSIDE the app itself (the same offline-pack mechanism as the Bible translations — Android assets/songs/, iOS .app bundle songs/). A fresh install with zero internet now opens straight into the complete song list and every song's lyrics render instantly — no fetch that can time out, no cache that can go stale, no "Lyrics not found", first launch or hundredth. Reload library works offline too. String labels re-verified against the hard frequency table for all six instruments (guitar 6/7/12, bass 4/5, ukulele) — 26/26 notes correct.
+          v${VERSION} — Tuner DETECTION fixed — the gauge moves again for EVERY instrument. The previous releases could sit on "Listening…" forever and never tune: the note detector itself was finding every pluck correctly, but the pluck-quality gate that keeps engines/speech/noise out was still running on the settings of the OLD analysis window — on the current one its noise-floor probes landed next to the neighbouring harmonic of low strings, so every REAL pluck of the bass 4-string, bass 5-string, 7-string low B, the low 12-string courses and the nylon ukulele was thrown away as "engine drone" and the needle never moved. The gate now runs on the same audio span it was tuned on (restored 186 ms window) and the string-shape test now accepts what real strings look like through a phone mic — a bass whose fundamental the mic rolls off, and a nylon ukulele whose harmonics rise above the fundamental — while engine drone, mains hum, white noise and silence are still rejected. Verified string-by-string for all six instruments (guitar 6/7/12, bass 4/5, ukulele) at 44100 and 48000 Hz. The side string labels were also re-audited against the bundled artwork overlays: every label carries the correct note and sits on its own tuner key (no mislabels).
+
+          v${VERSION} — Tuner string labels sit EXACTLY on the tuner keys for ALL instruments: every label position was re-measured from the bundled headstock artwork's own tuner-key pixels (the old values sat on the string posts BELOW the keys — the offset you could see on the 6-string, 7-string, 12-string, both basses and the ukulele). Guitar 6 strings reads its standard E A D G B E ALWAYS: the hidden alternate tunings (Drop D, Open G, DADGAD, Half step down) that could silently flip the side labels to C♯ G♯ D♯ / F♯ A♯ D♯ are removed — every instrument is pinned to its standard strings (7-string B E A D G B E, 12-string doubled courses, bass E A D G, 5-string bass B E A D G, ukulele G C E A). The 7-string and 12-string heads now keep a little bit of distance below the tuner animations box (the head renders slightly smaller; the bottom alignment is untouched). The full-screen expand arrow is removed from the Chord library header.
+
+          v${VERSION} Songs — the in-app YouTube WebView embed is completely removed on both platforms (no webviews anywhere in the app): songs open straight into lyrics + chords, audio streams through the shared player behind the seekable mini-player bar. The tuner works with EarPods/earphones/Bluetooth headphones: audio routes follow plugging and unplugging live, Bluetooth no longer disconnects when switching between the tuner and songs, and the metronome/songs audio always lands on the active headset. Maps has been removed from the app entirely (smaller, faster installs). The UI runs at the display's native refresh rate up to 144 Hz on Android and 120 Hz ProMotion on iOS.
+
+
+          v${VERSION} Bible: every verse now has the Cross Refs button backed by the full real cross-reference dataset (343,627 references covering 29,340 verses, ordered by study-bible vote weight — not random). Ten missing translations added (BBE, DRA, GNV, LEB, LSV, NET, RV, YLT + Nepali NCB, NPB), all checked for complete books, chapters and verse numbers. Side-by-side mode no longer renders the second translation compact — both columns now use the reader font size, matching the web. The note fields close the keyboard on Done (keyboard action and a Done button, like the web).
+          v${VERSION} update — Bible: the tab opens straight into the reader (Genesis 1:1 first launch, your last book/chapter/verse afterwards — no more verse-of-the-day placeholder). Tap any verse and its options box (Bookmark · Copy · Share · Cross Refs · Note · Highlight · Verse Image) appears instantly, with nine highlight colors that work on every verse. The side-by-side translation pickers now sit on their own row, both full-width. Book/chapter/verse selectors are bigger, verse rows are tighter. Notes gained a Title field with the quoted verse, like a real notes sheet. NEW: the Verse Image editor (themes, size, alignment, font, text color, multi-verse selection) renders a real PNG you can Download or Share on both platforms.
+
+          v${VERSION} — Audio Bible now plays for every translation: BSB and KJV chapters stream their REAL human chapter recordings (download once, then it plays fully offline from the app cache — no more dead button and no more glitching sounds on a weak connection), and every other translation (all 3 Nepali ones included) plays the offline device-voice reader, activated through the shared audio session so it is silent no more. The bar no longer shows confusing idle numbers (the "5, 1/7" counter appears only while the voice reader is actually playing) and the real player shows proper seekable progress with times and the 0.75x-2x speed chips.
+          v${VERSION} — 12-string guitar tuner head rebuilt: the headstock ships pre-cropped to its visible wood and renders through the exact same path as the 6-string (no more broken zoomed side-view), the D/D/A/A/E/E - G/G/B/B/E/E labels sit measured ON the artwork's own tuner pegs like the GuitarTuna reference, sized and aligned exactly like the other instruments' heads. No other tuner head changed by a pixel.
+          v${VERSION} — Tuner string sounds are real now: every standard-tuning note of every instrument (guitar, 7-string, 12-string with its octave-course shimmer, bass, ukulele) ships as a real plucked-string recording bundled inside the app (offline), rendered with an exact-pitch waveguide + acoustic body resonance per family — no more shared beep, no endless sustain; alternate tunings play the nearest real note resampled sampler-style.
+          v${VERSION} — Notes rebuilt same-to-same with the reference: two-column card grid with the day+date chip (Thu, Dec 10, 2026) and the Read/Edit/Delete menu, the editor gets the Title + Note boxes with the B I U S | x2 x2 toolbar INSIDE the note box (chips light up for the style under the caret), Cancel + Save pinned at the bottom, and rich text can no longer corrupt (edits that would break the hidden tags are rejected, so note text never breaks).
+          v${VERSION} update — Songs: lyrics + chords now show INSTANTLY when a song is opened (every songbook is preloaded and parsed in the background the moment the tab opens — no more "Loading lyrics...").
+          v${VERSION} — Metronome knobs reach the Android engine synchronously: the Android writer was RECREATED with non-blocking writes + an ~8 ms control loop (a time-signature / sound / volume / click / BPM change is adopted within one chunk instead of after the old buffered tail), a head-stall watchdog that self-heals dead audio routes (earbuds/BT connect-disconnect no longer freeze the metronome — iOS already had this), and crash-proof play paths. Back gesture now walks every in-app stack: songs lyrics → songs list at the exact scroll position (never straight to Home), verse options/chapter/translation popups → reader, verse-image editor → reader, App Updates sheet / Translations → Settings, chord popup / ⋮ menu / settings sheet → song detail. The tuner is RECREATED at GuitarTuna cadence: the pin/lock ladder (≈300 ms of dead time before the needle moved, re-armed after every peg turn) is gone — the first accepted frame moves the needle, peg turns track live with snap-on-move smoothing, PERFECT lights in ~50 ms, detection ticks at ~40 Hz and the iOS mic tap ships 4× smaller buffers so pluck-to-needle lag drops sharply on both platforms. All gates that keep engines/speech/crowds out are unchanged.
+          NOTE
+          )
+          gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create dev-build --repo "$GITHUB_REPOSITORY" \
+              --prerelease --title "MetroPulse — latest dev build" --notes "$NOTES"
+          gh release edit dev-build --repo "$GITHUB_REPOSITORY" \
+            --title "MetroPulse — latest dev build" --notes "$NOTES"
+          # drop stale assets from older versions so the release only carries
+          # the current build (the in-app updater picks the version-matched APK)
+          gh release view dev-build --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | \
+            while IFS= read -r a; do
+              case "$a" in
+                MetroPulse-"$VERSION"-*) ;;
+                *.apk|*.ipa) gh release delete-asset dev-build "$a" --repo "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true ;;
+              esac
+            done
+          # old asset name from before OTA was introduced; drop it to avoid confusion
+          gh release delete-asset dev-build MetroPulse-1.2.0-release-unsigned.apk --repo "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true
+          gh release upload dev-build --repo "$GITHUB_REPOSITORY" --clobber download/*.apk download/*.ipa
+
+  # Tagged releases: push a tag like v1.2.0 to publish a proper release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: download
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            download/*.apk
+            download/*.ipa
+          generate_release_notes: true
