@@ -113,8 +113,7 @@ fun LooperRecorderDock(
                 }
                 /* timecode */
                 Text(
-                    "%02d:%04.1f".format((head / 60).toInt(), head % 60) + "  /  " +
-                        "%02d:%04.1f".format((seconds / 60).toInt(), seconds % 60),
+                    fmtLoopTime(head) + "  /  " + fmtLoopTime(seconds),
                     fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = RigColors.Ink
                 )
                 Text("CLEAR", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = RigColors.InkDim,
@@ -129,7 +128,7 @@ fun LooperRecorderDock(
                     Column {
                         Text("24-BIT / 48KHZ WAV REC", fontSize = 7.5.sp, fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.7.sp, color = RigColors.InkDim)
-                        Text("%02d:%04.1f".format((head / 60).toInt(), head % 60),
+                        Text(fmtLoopTime(head),
                             fontSize = 9.sp, fontWeight = FontWeight.Bold, color = RigColors.Ink)
                     }
                     /* mini output meter */
@@ -190,4 +189,15 @@ private fun TransportChip(label: String, tint: Color, active: Boolean, onClick: 
         modifier = Modifier.clip(RoundedCornerShape(8.dp))
             .background(if (active) tint.copy(alpha = 0.75f) else Color(0x08FFFFFF))
             .clickable(onClick = onClick).padding(11.dp, 7.dp))
+}
+
+/* MM:SS.t timecode — pure Kotlin (common stdlib has no String.format) */
+private fun fmtLoopTime(totalSec: Double): String {
+    val t = totalSec.coerceAtLeast(0.0)
+    val m = (t / 60).toInt().coerceIn(0, 99)
+    val s = t.toInt() % 60
+    val tenth = ((t - kotlin.math.floor(t)) * 10).toInt().coerceIn(0, 9)
+    val mm = if (m < 10) "0$m" else "$m"
+    val ss = if (s < 10) "0$s" else "$s"
+    return "$mm:$ss.$tenth"
 }

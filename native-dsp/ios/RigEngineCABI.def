@@ -1,4 +1,4 @@
-package = com.scriptura.metropulse.rig
+package = com.scriptura.metropulse.rig.c
 
 headers = RigEngineCABI.h CoreAudioEngine.h
 

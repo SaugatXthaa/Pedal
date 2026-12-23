@@ -6,9 +6,8 @@ package com.scriptura.metropulse.rig
 
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
-import platform.Foundation.NSString
 import platform.Foundation.NSUserDomainMask
 
 actual fun rigAssetsDir(): String =
     NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true)
-        .firstOrNull()?.let { it as NSString } ?: "rig-assets"
+        .firstOrNull() as? String ?: "rig-assets"

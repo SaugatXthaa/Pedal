@@ -6,6 +6,9 @@
    before it reaches the mapping engine or the native DSP. */
 package com.scriptura.metropulse.rig
 
+import com.scriptura.metropulse.core.epochMillis
+import kotlin.concurrent.Volatile
+
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -65,7 +68,7 @@ object MidiMessageFilter {
                 0xFA, 0xFB -> MidiLinkSettings.setTransportRolling(true)
                 0xFC -> MidiLinkSettings.setTransportRolling(false)
                 0xF8 -> {
-                    val now = System.nanoTime() / 1_000_000L
+                    val now = epochMillis()
                     tickTimes.add(now)
                     while (tickTimes.size > 24) tickTimes.removeAt(0)
                     if (tickTimes.size >= 12) {
@@ -87,7 +90,7 @@ object MidiMessageFilter {
         /* voice messages — channel gate */
         if ((status and 0xF0) != 0xF0 && S.channel != 0 && (status and 0x0F) != S.channel - 1) return false
         if ((status and 0xF0) == 0xC0 && S.ignoreDupPc) {
-            val now = System.nanoTime() / 1_000_000L
+            val now = epochMillis()
             if (data1 == lastPc && now - lastPcAt < 300) return false
             lastPc = data1; lastPcAt = now
         }
