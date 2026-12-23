@@ -97,10 +97,13 @@ bool rig_ios_start(void* h, double sampleRate) {
     AURenderCallbackStruct cb{};
     cb.inputProc = renderCallback;
     cb.inputProcRefCon = nullptr;
+    /* output pull: render callback on bus 0 pulls the mic itself via
+     * AudioUnitRender(bus 1) inside it — the canonical RemoteIO duplex
+     * pattern. (kAudioUnitProperty_SetInputCallback is a long-removed
+     * property; modern SDKs fail to compile against it, and the canonical
+     * duplex pattern never needed it.) */
     AudioUnitSetProperty(g_rio, kAudioUnitProperty_SetRenderCallback,
                          kAudioUnitScope_Input, 0, &cb, sizeof(cb));
-    AudioUnitSetProperty(g_rio, kAudioUnitProperty_SetInputCallback,
-                         kAudioUnitScope_Output, 1, &cb, sizeof(cb));
 
     AudioStreamBasicDescription asbd{};
     asbd.mSampleRate = (Float64)g_sampleRate;
