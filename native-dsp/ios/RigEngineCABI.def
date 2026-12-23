@@ -7,6 +7,6 @@ headerFilter = RigEngineCABI.h CoreAudioEngine.h
 staticLibraries = librigdsp.a
 libraryPaths = .
 
-linkerOpts = -lFLAC -lpthread
+linkerOpts = -framework AudioToolbox -framework AVFoundation -lpthread
 
 compilerOpts = -std=c++17 -O3 -ffast-math

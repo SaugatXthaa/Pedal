@@ -2,6 +2,7 @@
    ZDF state-variable filter, limiter, M/S matrix, spsc ring, envelope,
    pitch detector. No allocation, no locks, no IO in process(). */
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>

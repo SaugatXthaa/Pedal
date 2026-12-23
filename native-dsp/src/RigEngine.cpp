@@ -2,6 +2,7 @@
    RT rules: rig_process() allocates nothing, locks nothing, touches no disk.
    Slot unit swaps happen on the UI thread through atomic shared_ptr (C++17
    std::atomic_load/store free functions on shared_ptr). */
+#include <algorithm>
 #include "../include/RigEngineCABI.h"
 #include "../include/RigModules.h"
 #include "../include/RigCatalogTable.h"

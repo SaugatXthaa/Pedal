@@ -2,6 +2,7 @@
    Works with standard NeuralAmpModelerCore exports.
    RT contract: process() never allocates. All scratch buffers are
    preallocated in reset() / at load time. */
+#include <algorithm>
 #include "NamModel.h"
 #include "../third_party/json/single_include/nlohmann/json.hpp"
 #include <cmath>

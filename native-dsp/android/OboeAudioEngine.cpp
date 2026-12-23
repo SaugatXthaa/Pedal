@@ -168,12 +168,12 @@ Java_com_scriptura_metropulse_rig_RigEngineJni_nativeGetParam(JNIEnv*, jobject, 
 
 JNIEXPORT void JNICALL
 Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetBypass(JNIEnv*, jobject, jlong h, jint lane, jint slot, jboolean b) {
+    rig_set_bypass((void*)h, lane, slot, b ? 1 : 0);
+}
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetPhase(JNIEnv*, jobject, jlong h, jint lane, jint slot, jint ph) {
-    rig_set_phase(reinterpret_cast<RigHandle>(h), lane, slot, ph);
-}
-    rig_set_bypass((void*)h, lane, slot, b ? 1 : 0);
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetPhase(JNIEnv*, jobject, jlong h, jint lane, jint slot, jboolean ph) {
+    rig_set_phase((void*)h, lane, slot, ph ? 1 : 0);
 }
 
 JNIEXPORT jboolean JNICALL

@@ -93,6 +93,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The cinterop (RigEngineCABI.def) links librigdsp.a — the C++ DSP core
+      # compiled for ios_arm64. Without this step the Kotlin/Native link fails
+      # with undefined rig_* symbols (the lib is NOT committed to the repo).
+      - name: Build librigdsp.a (C++ DSP core, ios_arm64)
+        run: |
+          cd native-dsp
+          SDK=$(xcrun -sdk iphoneos --show-sdk-path)
+          FLAGS="-std=c++17 -O3 -ffast-math -fno-math-errno -arch arm64 -fvisibility=hidden -Iinclude -isysroot $SDK"
+          for f in src/RigEngine.cpp src/Effects.cpp src/NamModel.cpp src/IRLoader.cpp; do
+            xcrun -sdk iphoneos clang++ $FLAGS -c "$f" -o "$(basename "$f" .cpp).o"
+          done
+          xcrun -sdk iphoneos clang++ $FLAGS -x objective-c++ -fvisibility=hidden -c ios/CoreAudioEngine.mm -o CoreAudioEngine.o
+          xcrun -sdk iphoneos libtool -static -o ios/librigdsp.a RigEngine.o Effects.o NamModel.o IRLoader.o CoreAudioEngine.o
+          ls -la ios/librigdsp.a
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

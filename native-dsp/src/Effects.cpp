@@ -5,6 +5,7 @@
    receives the RAW CATALOG value in the units the catalog defines — dB,
    Hz, ms or 0..100 PERCENT. Each block maps to its native range here.
    The web preview mirrors this 1:1. */
+#include <algorithm>
 #include "Effects.h"
 #include "../include/RigModules.h"
 #include <cstring>
