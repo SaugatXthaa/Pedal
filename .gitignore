@@ -1,0 +1,30 @@
+# KMP build outputs
+composeApp/build/
+build/
+.gradle/
+.kotlin/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# node / build outputs (work/scriptura is the deployed web app source)
+node_modules/
+dist/
+__pycache__/
+*.pyc
+
+# legacy/session artifacts (accidental workspace files — never commit)
+tool-results/
+scripts/
+tools/
+github/
+skills/
+.secrets/
+Payload/
+*.ipa
+*.zip
+upload/
+download/

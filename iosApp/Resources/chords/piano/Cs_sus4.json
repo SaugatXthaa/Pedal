@@ -1,0 +1,1 @@
+{"root":"C#","quality":"sus4","name":"C#sus4","notes":[61,66,68],"degrees":["1","4","5"],"keys":[1,6,8],"rootMidi":61,"voicing":"root position","inversions":[{"notes":[66,68,73],"degrees":["4","5","1"],"keys":[6,8,1],"label":"1st inv","rootMidi":73},{"notes":[68,73,78],"degrees":["5","1","4"],"keys":[8,1,6],"label":"2nd inv","rootMidi":73}]}
