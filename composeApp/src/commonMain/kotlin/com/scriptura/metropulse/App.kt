@@ -54,6 +54,10 @@ import com.scriptura.metropulse.core.isIosDevice
 import com.scriptura.metropulse.core.BackStack
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.PlatformBackHandler
+import com.scriptura.metropulse.core.ScBackHandler
+import com.scriptura.metropulse.tetrad.TetradStage
+import com.scriptura.metropulse.tetrad.rememberTetradModel
+import com.scriptura.metropulse.tetrad.rememberTetradRigStack
 import com.scriptura.metropulse.core.ScL10n
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
@@ -119,6 +123,10 @@ fun App() {
     val engine by remember { lazy { MetronomeEngine() } }
     val tunerCapture by remember { lazy { AudioCapture() } }
     val tunerController = remember { TunerController(tunerCapture) }
+    /* Tetrad stage (Quad Cortex stock look) — the rig engine stack is wired
+     * here once; audio hardware itself stays lazy until the stage opens. */
+    val tetradStack = rememberTetradRigStack()
+    val tetradModel = rememberTetradModel(tetradStack) { engine }
     val settings = remember { SettingsStore() }
     val store = remember { ScripturaStore(settings) }
     val scope = rememberCoroutineScope()
@@ -208,6 +216,12 @@ fun App() {
         }
     }
     PlatformBackHandler(enabled = true) { onSystemBack() }
+    /* the Tetrad stage handles its own back stack first (modals → chain
+     * selection → screen stack); when it is at the Grid the system back
+     * leaves the stage for Home */
+    ScBackHandler(enabled = tab == AppTab.GUITAR) {
+        if (!tetradModel.back()) tab = AppTab.DAILY
+    }
 
     val theme = scripturaTheme(dark, pal)
 
@@ -385,7 +399,7 @@ fun App() {
                                         )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)
-                                    AppTab.GUITAR -> GuitarScreen(guitarView, tunerController, engine, settings)
+                                    AppTab.GUITAR -> TetradStage(tetradModel, tetradStack)
                                 }
                             }
                         }
@@ -434,7 +448,7 @@ fun App() {
         // before — a translucent glass capsule with a lifted lens on the
         // selected tab, overlaying the content instead of being a flat
         // footer strip.
-        GlassTabBar(
+        if (tab != AppTab.GUITAR) GlassTabBar(
             // tab labels follow the app language (Nepali bible → गृह/बाइबल/भजन/गिटार)
             tabs = AppTab.entries.map { t -> GlassTab(ne(t.label, t.nepaliLabel), t.icon) },
             selected = if (overlay == Overlay.NONE && screen == AppScreen.MAIN) tab.ordinal else -1,
