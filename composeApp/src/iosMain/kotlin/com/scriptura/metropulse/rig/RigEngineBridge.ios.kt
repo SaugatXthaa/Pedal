@@ -28,7 +28,7 @@ import com.scriptura.metropulse.rig.c.rig_looper_transport
 import com.scriptura.metropulse.rig.c.rig_looper_undo
 import com.scriptura.metropulse.rig.c.rig_midi_in
 import com.scriptura.metropulse.rig.c.rig_peak_dbfs
-import com.scriptura.metropulse.rig.c.rig_set_air
+import com.scriptura.metropulse.rig.c.rig_set_room_air
 import com.scriptura.metropulse.rig.c.rig_set_bypass
 import com.scriptura.metropulse.rig.c.rig_set_crossover
 import com.scriptura.metropulse.rig.c.rig_set_drum
@@ -43,7 +43,7 @@ import com.scriptura.metropulse.rig.c.rig_set_routing
 import com.scriptura.metropulse.rig.c.rig_set_stereo_width
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.pin
+import kotlinx.cinterop.usePinned
 
 @OptIn(ExperimentalForeignApi::class)
 actual class RigEngineBridge actual constructor() {
@@ -79,10 +79,10 @@ actual class RigEngineBridge actual constructor() {
     actual fun setInstrument(instrument: RigInstrument) {
         handle?.let {
             rig_set_instrument(it, when (instrument) {
-                RigInstrument.GUITAR -> CInstrument.RIG_INST_GUITAR
-                RigInstrument.BASS -> CInstrument.RIG_INST_BASS
-                RigInstrument.UKULELE -> CInstrument.RIG_INST_UKULELE
-                RigInstrument.PIANO_KEYS -> CInstrument.RIG_INST_PIANO_KEYS
+                RigInstrument.GUITAR -> CInstrument.GUITAR
+                RigInstrument.BASS -> CInstrument.BASS
+                RigInstrument.UKULELE -> CInstrument.UKULELE
+                RigInstrument.PIANO_KEYS -> CInstrument.PIANO_KEYS
             })
         }
     }
@@ -90,8 +90,8 @@ actual class RigEngineBridge actual constructor() {
         handle?.let {
             rig_set_routing(
                 it,
-                if (mode == RigRoutingMode.SERIAL) CRoutingMode.RIG_ROUTING_SERIAL
-                else CRoutingMode.RIG_ROUTING_PARALLEL,
+                if (mode == RigRoutingMode.SERIAL) CRoutingMode.SERIAL
+                else CRoutingMode.PARALLEL,
                 bal12, bal34,
             )
         }
@@ -109,7 +109,7 @@ actual class RigEngineBridge actual constructor() {
         handle?.let { rig_looper_allocate(it, seconds) }
     }
     actual fun looperTransport(action: Int) {
-        handle?.let { rig_looper_transport(it, CTransportState.byValue(action.toUInt())) }
+        handle?.let { rig_looper_transport(it, CTransportState.entries[action.coerceIn(0, 3)]) }
     }
     actual fun loopHead(): Double = handle?.let { rig_looper_head_seconds(it) } ?: 0.0
     actual fun looperClear() { handle?.let { rig_looper_clear(it) } }
@@ -121,16 +121,16 @@ actual class RigEngineBridge actual constructor() {
         handle?.let {
             rig_looper_export(
                 it, path,
-                if (fmtId == 2) CLoopFormat.RIG_LOOP_WAV24
-                else if (fmtId == 1) CLoopFormat.RIG_LOOP_FLAC16
-                else CLoopFormat.RIG_LOOP_FLAC24,
+                if (fmtId == 2) CLoopFormat.WAV24
+                else if (fmtId == 1) CLoopFormat.FLAC16
+                else CLoopFormat.FLAC24,
                 flacLevel,
             )
         } ?: -1
     actual fun exportPoll(job: Int): Int =
         handle?.let { rig_export_poll(it, job) } ?: -1
     actual fun pushMidi(bytes: ByteArray) {
-        handle?.let { h -> bytes.pin { p -> rig_midi_in(h, p.addressOf(0), bytes.size) } }
+        handle?.let { h -> bytes.usePinned { p -> rig_midi_in(h, p.addressOf(0), bytes.size) } }
     }
     /* ── workstation: crossover / drums / output EQ / EXP matrix / looper ── */
     actual fun setCrossover(hz: Float) {
@@ -140,7 +140,7 @@ actual class RigEngineBridge actual constructor() {
         handle?.let { rig_set_drum(it, style, bpm, level) }
     }
     actual fun setOutputEq(gains10: FloatArray) {
-        handle?.let { h -> gains10.pin { p -> rig_set_output_eq(h, p.addressOf(0)) } }
+        handle?.let { h -> gains10.usePinned { p -> rig_set_output_eq(h, p.addressOf(0)) } }
     }
     actual fun setExpMap(pedal: Int, cc: Int, lane: Int, slot: Int, paramIndex: Int, lo: Float, hi: Float) {
         handle?.let { rig_set_exp_map(it, pedal, cc, lane, slot, paramIndex, lo, hi) }

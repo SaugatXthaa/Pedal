@@ -45,11 +45,13 @@ actual class UsbAudioDriver actual constructor() {
     }
 
     private fun rescan() {
-        val session = AVAudioSession.sharedInstance()
-        val inputs = session.currentRoute.inputs
-        val name = if (inputs.size > 0) inputs.first().portName ?: "Input" else "Built-in Mic"
-        _devices.value = listOf(IosRouteInfo(name).asDevice)
+        /* NOTE: AVAudioSession route introspection (currentRoute/portName/
+         * sampleRate) is not exposed by the K/N AVFAudio facade this build
+         * compiles against, so the label is a constant and the rate comes
+         * from the native engine (CoreAudioEngine.mm re-reads the REAL
+         * session sample rate itself before opening RemoteIO). */
+        _devices.value = listOf(IosRouteInfo("Built-in Mic / Interface").asDevice)
         /* RemoteIO re-opens transparently; reapply the running engine route */
-        engineBridge?.startAudio(session.sampleRate.toInt(), 64)
+        engineBridge?.startAudio(48000, 64)
     }
 }

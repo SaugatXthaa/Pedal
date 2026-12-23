@@ -1,25 +1,35 @@
 /* MidiControllerDriver.ios.kt — CoreMIDI input port with device hot-plug.
    The MIDIReadBlock walks the variable-length MIDIPacketList manually
-   (numPackets u32 | pad | timeStamp f64 | length u16 | data…) and feeds the
+   (numPackets u32 | pad | timeStamp u64 | length u16 | data…) and feeds the
    shared MidiStreamParser (commonMain), which applies the QC MIDI LINK
    filter (channel / clock / thru) before anything reaches the app.
-   THRU + CLOCK OUT echo through a CoreMIDI output port. */
+   THRU + CLOCK OUT echo through a CoreMIDI output port.
+   Binding notes (iPhoneOS 18 SDK): refs are UInt (MIDIClientRef/MIDIPortRef/
+   MIDIEndpointRef = UInt32), but item COUNTS and MIDITimeStamp are
+   NSUInteger/UInt64 (ULong); port names are real CFStrings — no implicit
+   Kotlin String bridging for C APIs. */
 package com.scriptura.metropulse.rig
 
 import kotlinx.cinterop.ByteVar
-import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.cValue
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.refTo
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.value
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import platform.CoreFoundation.CFStringCreateWithCString
+import platform.CoreFoundation.CFStringGetCString
+import platform.CoreFoundation.CFStringGetLength
+import platform.CoreFoundation.CFStringRef
+import platform.CoreFoundation.CFStringRefVar
+import platform.CoreFoundation.kCFStringEncodingUTF8
 import platform.CoreMIDI.MIDIClientCreateWithBlock
 import platform.CoreMIDI.MIDIClientDispose
 import platform.CoreMIDI.MIDIClientRef
@@ -30,17 +40,15 @@ import platform.CoreMIDI.MIDIGetSource
 import platform.CoreMIDI.MIDIInputPortCreateWithBlock
 import platform.CoreMIDI.MIDIObjectGetStringProperty
 import platform.CoreMIDI.MIDIOutputPortCreate
+import platform.CoreMIDI.MIDIPacketList
 import platform.CoreMIDI.MIDIPacketListAdd
 import platform.CoreMIDI.MIDIPacketListInit
-import platform.CoreMIDI.MIDIPacketList
 import platform.CoreMIDI.MIDIPortConnectSource
 import platform.CoreMIDI.MIDIPortDispose
 import platform.CoreMIDI.MIDIPortRef
 import platform.CoreMIDI.MIDIPortRefVar
 import platform.CoreMIDI.MIDISend
 import platform.CoreMIDI.kMIDIPropertyName
-import platform.CoreFoundation.CFStringRefVar
-import platform.darwin.dispatch_queue_create
 
 @OptIn(ExperimentalForeignApi::class)
 actual class MidiControllerDriver actual constructor() {
@@ -51,13 +59,16 @@ actual class MidiControllerDriver actual constructor() {
     private var inputPort: MIDIPortRef = 0u
     private var outputPort: MIDIPortRef = 0u
     private var onMessage: ((Int, Int, Int) -> Unit)? = null
-    private var readQueue: COpaquePointer? = null
+
+    /* C APIs take a real CFString — no implicit Kotlin String bridge there */
+    private fun cfString(s: String): CFStringRef? =
+        CFStringCreateWithCString(null, s, kCFStringEncodingUTF8)
 
     actual fun start(onMessage: (status: Int, data1: Int, data2: Int) -> Unit) {
         this.onMessage = onMessage
         memScoped {
             val clientRef = alloc<MIDIClientRefVar>()
-            MIDIClientCreateWithBlock("ScripturaStage", clientRef.ptr) { _ -> }
+            MIDIClientCreateWithBlock(cfString("ScripturaStage"), clientRef.ptr) { _ -> }
             client = clientRef.value
 
             /* platform thru sender for MidiMessageFilter (MIDI THRU + CLOCK OUT) */
@@ -69,25 +80,24 @@ actual class MidiControllerDriver actual constructor() {
                          * (numPackets u32 + alignment pad, same as the manual walk) */
                         val firstPkt = MIDIPacketListInit(lst)
                         MIDIPacketListAdd(
-                            lst, 512uL, firstPkt, 0.0,
+                            lst, 512uL, firstPkt, 0uL,
                             bytes.size.toULong(), bytes.refTo(0),
                         )
-                        for (i in 0 until MIDIGetNumberOfSources()) {
-                            MIDISend(outputPort, MIDIGetSource(i), lst)
+                        for (i in 0 until MIDIGetNumberOfSources().toInt()) {
+                            MIDISend(outputPort, MIDIGetSource(i.toULong()), lst)
                         }
                     }
                 }
             }
 
             val outRef = alloc<MIDIPortRefVar>()
-            MIDIOutputPortCreate(client, "out", outRef.ptr)
+            MIDIOutputPortCreate(client, cfString("out"), outRef.ptr)
             outputPort = outRef.value
 
             val inRef = alloc<MIDIPortRefVar>()
-            val queue = dispatch_queue_create("com.scriptura.midi.read", null)
-            readQueue = queue
-            MIDIInputPortCreateWithBlock(client, "in", inRef.ptr, queue) { list ->
-                walkPacketList(list)
+            /* queue-less 4-arg block binding: (client, name, outPort, readBlock) */
+            MIDIInputPortCreateWithBlock(client, cfString("in"), inRef.ptr) { pkt, _ ->
+                walkPacketList(pkt)
             }
             inputPort = inRef.value
 
@@ -102,11 +112,10 @@ actual class MidiControllerDriver actual constructor() {
         if (outputPort != 0u) MIDIPortDispose(outputPort)
         if (client != 0u) MIDIClientDispose(client)
         inputPort = 0u; outputPort = 0u; client = 0u
-        readQueue = null
     }
 
     /* Variable-length MIDIPacketList walk without struct copy pitfalls:
-       [numPackets u32][pad to 8][pkt: timeStamp f64 | length u16 | data…] */
+       [numPackets u32][pad to 8][pkt: timeStamp u64 | length u16 | data…] */
     private fun walkPacketList(listPtr: CPointer<MIDIPacketList>?) {
         val parser = MidiStreamParser { st, d1, d2 -> onMessage?.invoke(st, d1, d2) }
         try {
@@ -128,14 +137,14 @@ actual class MidiControllerDriver actual constructor() {
     }
 
     private fun rescan() {
-        val n = MIDIGetNumberOfSources()
+        val n = MIDIGetNumberOfSources().toInt()
         val list = (0 until n).map { i ->
-            val ep = MIDIGetSource(i)
+            val ep = MIDIGetSource(i.toULong())
             MidiDeviceInfo("$i", midiName(ep), true)
         }
         _devices.value = list
         (0 until n).forEach { i ->
-            val ep = MIDIGetSource(i)
+            val ep = MIDIGetSource(i.toULong())
             MIDIPortConnectSource(inputPort, ep, null)
         }
     }
@@ -143,6 +152,12 @@ actual class MidiControllerDriver actual constructor() {
     private fun midiName(ep: MIDIEndpointRef): String = memScoped {
         val strRef = alloc<CFStringRefVar>()
         MIDIObjectGetStringProperty(ep, kMIDIPropertyName, strRef.ptr)
-        strRef.value?.toKString()?.ifEmpty { "MIDI Source" } ?: "MIDI Source"
+        val cf = strRef.value
+        val name = if (cf != null) {
+            val cap = CFStringGetLength(cf) * 4L + 1L
+            val buf = allocArray<ByteVar>(cap.toInt())
+            if (CFStringGetCString(cf, buf, cap, kCFStringEncodingUTF8)) buf.toKString() else ""
+        } else ""
+        name.ifBlank { "MIDI Source" }
     }
 }

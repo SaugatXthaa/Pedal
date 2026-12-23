@@ -177,10 +177,10 @@ fun RigHomeView(
 
 private fun greeting(): String {
     /* local hour of day without any java.* API: epoch minutes + the platform
-     * timezone offset (android.util TimeZone / ios NSTimeZone), mod 24 */
+     * timezone offset (android TimeZone / ios NSTimeZone), mod 24 */
     val now = com.scriptura.metropulse.core.epochMillis()
     val localMinutes = now / 60_000 + com.scriptura.metropulse.core.tzOffsetMinutes(now)
-    val h = Math.floorMod(localMinutes / 60, 24)
+    val h = ((localMinutes / 60) % 24 + 24) % 24
     return when {
         h < 5 -> "LATE NIGHT TONE"
         h < 12 -> "GOOD MORNING"
