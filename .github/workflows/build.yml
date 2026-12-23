@@ -89,7 +89,7 @@ jobs:
     # pool; Kotlin/Native 2.0.21 supports macOS x64 hosts and cross-compiles
     # iosArm64 identically. Every tool the job uses (gradle, security,
     # plutil, codesign, zip) exists on the image.
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 

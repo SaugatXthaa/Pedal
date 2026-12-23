@@ -1,36 +1,61 @@
-/* FileStorage.ios.kt — NSFileManager backed preset/rigpack file access
-   (documents/RigPresets). Part of the Tetrad stage integration. */
+/* FileStorage.ios.kt — NSFileManager backed preset/rigpack file access.
+   Presets and rig packs live under Documents/rig-assets so the user can
+   reach them from the Files app. */
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+
+import platform.posix.remove
+
 package com.scriptura.metropulse.rig
 
+import platform.Foundation.NSData
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSString
 import platform.Foundation.NSUserDomainMask
+import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.create
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 
-private fun iosBaseDir(): String {
-    val dirs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true)
-    return (dirs.firstOrNull() as? String) ?: NSFileManager.defaultManager.currentDirectoryPath
-}
+actual fun rigPresetsDir(): String = rigAssetsDir() + "/presets"
 
-actual fun rigPresetsDir(): String = iosBaseDir() + "/RigPresets"
-actual fun rigAssetsDir(): String = iosBaseDir() + "/RigAssets"
+actual fun rigAssetsDir(): String =
+    (NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true)
+        .firstOrNull() as? String)?.plus("/rig-assets") ?: "rig-assets"
+
 actual fun rigWriteText(path: String, content: String): Boolean = runCatching {
-    val dir = path.substringBeforeLast('/')
-    if (dir.isNotEmpty()) NSFileManager.defaultManager.createDirectoryAtPath(dir, true, emptyMap(), null)
-    NSFileManager.defaultManager.createFileAtPath(path, content.encodeToByteArray(), null)
-}.getOrDefault(false)
+    /* SDK 26 dropped NSString dataUsingEncoding AND NSData writeToFile from
+     * the bindings — write through POSIX stdio instead (stable across SDKs,
+     * UTF-8 bytes exactly as the reader decodes them). */
+    val bytes = content.encodeToByteArray()
+    bytes.usePinned { pinned ->
+        val fd = platform.posix.fopen(path, "wb") ?: return@usePinned false
+        val written = platform.posix.fwrite(
+            pinned.addressOf(0), 1uL, bytes.size.toULong(), fd,
+        )
+        platform.posix.fclose(fd)
+        written == bytes.size.toULong()
+    } ?: false
+}.isSuccess
+
 actual fun rigReadText(path: String): String? = runCatching {
-    val data = NSFileManager.defaultManager.contentsAtPath(path) ?: return null
-    val bytes = ByteArray(data.length.toInt())
-    data.getBytes(bytes, data.length.toULong())
-    bytes.decodeToString()
+    val data = NSData.create(contentsOfFile = path) ?: return@runCatching null
+    NSString.create(data = data, encoding = NSUTF8StringEncoding) as? String
 }.getOrNull()
+
 actual fun rigListFiles(dir: String): List<String> = runCatching {
-    NSFileManager.defaultManager.contentsOfDirectoryAtPath(dir, null)?.toList() ?: emptyList()
+    val items = NSFileManager.defaultManager.contentsOfDirectoryAtPath(dir, error = null)
+    (items as? List<*>)?.filterIsInstance<String>() ?: emptyList()
 }.getOrDefault(emptyList())
+
 actual fun rigEnsureDir(path: String): Boolean = runCatching {
-    NSFileManager.defaultManager.createDirectoryAtPath(path, true, emptyMap(), null)
+    NSFileManager.defaultManager.createDirectoryAtPath(
+        path, withIntermediateDirectories = true, attributes = null, error = null,
+    )
 }.getOrDefault(false)
+
 actual fun rigDeleteFile(path: String): Boolean = runCatching {
-    NSFileManager.defaultManager.removeItemAtPath(path, null)
+    platform.posix.remove(path) == 0
 }.getOrDefault(false)
