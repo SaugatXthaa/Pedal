@@ -13,6 +13,9 @@ import platform.Foundation.NSString
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 
 actual fun rigPresetsDir(): String = rigAssetsDir() + "/presets"
 
@@ -21,9 +24,13 @@ actual fun rigAssetsDir(): String =
         .firstOrNull() as? String)?.plus("/rig-assets") ?: "rig-assets"
 
 actual fun rigWriteText(path: String, content: String): Boolean = runCatching {
-    val data = NSString.create(string = content).dataUsingEncoding(NSUTF8StringEncoding)
-        ?: return@runCatching false
-    data.writeToFile(path, atomically = true)
+    /* SDK 26 dropped NSString dataUsingEncoding from the bindings — encode
+     * from Kotlin bytes instead (UTF-8, exactly what the reader decodes). */
+    val bytes = content.encodeToByteArray()
+    val data = bytes.usePinned { pinned ->
+        NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
+    }
+    data?.writeToFile(path, atomically = true) == true
 }.isSuccess
 
 actual fun rigReadText(path: String): String? = runCatching {
