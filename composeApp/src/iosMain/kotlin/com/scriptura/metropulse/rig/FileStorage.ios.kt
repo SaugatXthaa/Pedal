@@ -1,12 +1,14 @@
 /* FileStorage.ios.kt — NSFileManager backed preset/rigpack file access.
    Presets and rig packs live under Documents/rig-assets so the user can
    reach them from the Files app. */
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+
 package com.scriptura.metropulse.rig
 
-import kotlinx.cinterop.BetaInteropApi
 import platform.Foundation.NSData
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.NSUTF8StringEncoding
@@ -14,18 +16,16 @@ import platform.Foundation.create
 
 actual fun rigPresetsDir(): String = rigAssetsDir() + "/presets"
 
-@OptIn(BetaInteropApi::class)
 actual fun rigAssetsDir(): String =
     (NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true)
         .firstOrNull() as? String)?.plus("/rig-assets") ?: "rig-assets"
 
-@OptIn(BetaInteropApi::class)
 actual fun rigWriteText(path: String, content: String): Boolean = runCatching {
-    NSString.create(string = content)
-        .writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
+    val data = NSString.create(string = content).dataUsingEncoding(NSUTF8StringEncoding)
+        ?: return@runCatching false
+    data.writeToFile(path, atomically = true)
 }.isSuccess
 
-@OptIn(BetaInteropApi::class)
 actual fun rigReadText(path: String): String? = runCatching {
     val data = NSData.create(contentsOfFile = path) ?: return@runCatching null
     NSString.create(data = data, encoding = NSUTF8StringEncoding) as? String
