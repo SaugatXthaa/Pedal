@@ -1,6 +1,6 @@
 package = com.scriptura.metropulse.rig
 
-headers = ../include/RigEngineCABI.h ../include/CoreAudioEngine.h
+headers = RigEngineCABI.h CoreAudioEngine.h
 
 headerFilter = RigEngineCABI.h CoreAudioEngine.h
 

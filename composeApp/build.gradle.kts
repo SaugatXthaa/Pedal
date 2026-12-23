@@ -52,6 +52,10 @@ kotlin {
         tgt.compilations.getByName("main") {
             cinterops.create("RigEngineCABI") {
                 defFile = project.file("../native-dsp/ios/RigEngineCABI.def")
+                // the indexer writes a temp .c in a scratch dir, so header
+                // paths must come in ABSOLUTE via -I (def-file-relative
+                // ../include paths do not resolve there)
+                compilerOpts("-I${project.file("../native-dsp/include").absolutePath}")
             }
         }
     }
