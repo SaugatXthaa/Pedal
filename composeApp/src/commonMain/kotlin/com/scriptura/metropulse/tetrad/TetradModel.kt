@@ -1,5 +1,6 @@
 /* TetradModel.kt — the Tetrad touch-UI state machine and the bridge into the
-   native rig engine: navigation stack, scenes, chain edits, presets, looper,
+   native rig engine (230-model catalog): navigation stack, QC scenes (real
+   snapshots), chain edits, presets + factory bank, looper (reverse/half/undo),
    tuner, tempo, MIDI/USB plug-and-play. All UI reads run through Compose
    snapshot state; every edit writes through to LiveRigManager / native DSP. */
 package com.scriptura.metropulse.tetrad
@@ -16,9 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 
 /* ── screens ───────────────────────────────────────────────────────── */
 enum class TScreen { GRID, GIG, PRESETS, PICKER, SETTINGS, IO, TUNER, LOOPER, TEMPO, MAPPINGS, EXPRESSION }
-
-/* ── scenes ────────────────────────────────────────────────────────── */
-data class TScene(val name: String, val swatch: Int)
 
 /* ── dialogs ───────────────────────────────────────────────────────── */
 data class TDialog(
@@ -47,12 +45,16 @@ class TNumeric(
 ) {
     var text: String by mutableStateOf(format(initial, decimals))
     companion object {
-        fun format(v: Float, decimals: Int): String =
-            if (decimals == 0) v.toInt().toString() else String.format("%.${decimals}f", v)
+        fun format(v: Float, decimals: Int): String = decString(v, decimals)
     }
 }
 
-data class PresetEntry(val id: String, val title: String)
+data class PresetEntry(val id: String, val title: String, val factory: Boolean = false)
+
+/* platform binding of the duplex engine into the USB hot-plug driver
+   (top-level expect: expect-class member additions trip a Kotlin 2.0.21
+   JVM backend bug) */
+expect fun usbBindEngine(driver: UsbAudioDriver, bridge: RigEngineBridge, sampleRateHz: Int)
 
 /* ── the model ─────────────────────────────────────────────────────── */
 class TetradModel(
@@ -66,6 +68,7 @@ class TetradModel(
 ) {
     /** Created on first access only (audio hardware must never init at app start). */
     val metronome: MetronomeEngine? get() = metronomeProvider()
+
     /* navigation */
     var screens by mutableStateOf(listOf(TScreen.GRID)); private set
     val screen: TScreen get() = screens.last()
@@ -74,33 +77,30 @@ class TetradModel(
     var palette by mutableStateOf(TetradPalette.STOCK)
     var themeId by mutableStateOf("stock")
 
-    /* scenes */
-    var scenes by mutableStateOf(
-        listOf(
-            TScene("Intro", 0), TScene("Verse", 3), TScene("Chorus", 2), TScene("Lead", 6),
-            TScene("Bridge", 8), TScene("Clean", 4), TScene("Drive", 9), TScene("Outro", 5),
-        )
-    )
-    var selectedScene by mutableStateOf(1)
+    /* scene swatch colours are UI state; the snapshots themselves are rig-native */
+    var swatchIdx by mutableStateOf(listOf(0, 3, 2, 6, 8, 4, 9, 5))
     var sceneMenuOpen by mutableStateOf(false)
+    var sceneMenuCopy by mutableStateOf(false)
     var sceneDraft by mutableStateOf(false)
     var draftSceneIdx by mutableStateOf(0)
     var draftSceneName by mutableStateOf("")
     var draftSceneSwatch by mutableStateOf(0)
+
+    val scenes: List<RigScene> get() = preset.scenes
+    val selectedScene: Int get() = preset.activeScene
 
     /* chain selection */
     var selectedSlot by mutableStateOf<Pair<Int, Int>?>(null)
     val editorOpen: Boolean get() = selectedSlot != null && screen == TScreen.GRID
     var editorTab by mutableStateOf(0)
     var focusedKnob by mutableStateOf(-1)
-    var gigMode by mutableStateOf(1)          // 0 preset, 1 scene, 2 stomp
     var blockDrag by mutableStateOf<Pair<Pair<Int, Int>, Pair<Float, Float>>?>(null)
     var searchMode by mutableStateOf(false)
 
     /* picker */
     var pickerTarget by mutableStateOf<Pair<Int, Int>?>(null)
     var pickerReplace by mutableStateOf(false)
-    var pickerCategory by mutableStateOf<RigCategory?>(null)
+    var pickerCategory by mutableStateOf<RigCategoryGroup?>(null)
     var pickerQuery by mutableStateOf("")
 
     /* presets */
@@ -120,7 +120,6 @@ class TetradModel(
     var toast by mutableStateOf("" to 0L)
     var dropZoneActive by mutableStateOf(false)
     var pendingSaveName by mutableStateOf("")
-    var sceneMenuCopy by mutableStateOf(false)
 
     /* scroll offsets (persist per list while the UI lives) */
     var pickerCatScroll by mutableStateOf(0f)
@@ -137,17 +136,21 @@ class TetradModel(
     var mappingsTab by mutableStateOf(0)
 
     /* tempo */
-    var bpm by mutableStateOf(100)
     var beats by mutableStateOf(4)
     var clickVolume by mutableStateOf(0.85)
     var clickSound by mutableStateOf(0)
-    var beatDots by mutableStateOf(-1)   // current beat from engine (-1 idle)
+    var beatDots by mutableStateOf(-1)
     var metronomePlaying by mutableStateOf(false)
+    val bpm: Int get() = preset.bpm
 
     /* tuner */
     var tunerRef by mutableStateOf(440f)
     var tunerMuted by mutableStateOf(false)
     var liveTuner by mutableStateOf(true)
+
+    /* looper playback flags (reverse / half speed) */
+    var loopReverse by mutableStateOf(false)
+    var loopHalf by mutableStateOf(false)
 
     /* live meters */
     var peakL by mutableStateOf(-60f)
@@ -158,7 +161,7 @@ class TetradModel(
     val loopSeconds: StateFlow<Double> = rig.loopSeconds
 
     /* usb plug-and-play */
-    var usbDeviceName by mutableStateOf("")       // "" = built-in mic/input
+    var usbDeviceName by mutableStateOf("")
     var usbCount by mutableStateOf(0)
     private var lastUsbCount = 0
 
@@ -169,6 +172,7 @@ class TetradModel(
         reloadPresets()
         restoreUiPrefs()
         usb.start()
+        usbBindEngine(usb, engineBridge, 48000)
         usb.applyProfile(preset.instrument)
         runCatching {
             midiDriver.start { status, d1, d2 ->
@@ -176,11 +180,6 @@ class TetradModel(
                 if ((status and 0xF0) == 0xC0) onProgramChange(d1)
             }
         }
-        watchUsb()
-    }
-
-    private fun watchUsb() {
-        // polled from TetradStage ticker: usbCount is read there each 50 ms
     }
 
     /** Called by the stage ticker; raises a toast the moment a USB interface
@@ -203,8 +202,6 @@ class TetradModel(
         val idx = pc % list.size
         loadPreset(list[idx])
     }
-
-    fun onProgramChangeRaw(pc: Int) = onProgramChange(pc)
 
     /* ── navigation ────────────────────────────────────────────────── */
     fun navigate(s: TScreen) {
@@ -248,6 +245,8 @@ class TetradModel(
     /* ── chain edits ───────────────────────────────────────────────── */
     fun slotAt(lane: Int, col: Int): RigSlot? = preset.lanes.getOrNull(lane)?.getOrNull(col)
 
+    fun moduleDef(moduleId: Int): CatalogModuleItem? = RigCatalog.byId(moduleId)
+
     fun selectSlot(lane: Int, col: Int) {
         selectedSlot = lane to col
         editorTab = 0
@@ -287,31 +286,20 @@ class TetradModel(
         dirty = true
     }
 
-    fun adjustParam(lane: Int, col: Int, key: String, pos: Float) {
-        val def = RigCatalog.byId(slotAt(lane, col)?.moduleId ?: return) ?: return
-        val idx = def.paramKeys.indexOf(key)
-        val range = def.params.getOrNull(idx) ?: return
-        val (min, max) = range[0] to range[1]
-        rig.setParam(lane, col, key, min + (max - min) * pos.coerceIn(0f, 1f))
+    fun adjustParam(lane: Int, col: Int, spec: ParamSpec, pos: Float) {
+        rig.setParam(lane, col, spec.key, spec.min + (spec.max - spec.min) * pos.coerceIn(0f, 1f))
         dirty = true
     }
 
-    fun paramPos(lane: Int, col: Int, key: String): Float {
+    fun paramPos(lane: Int, col: Int, spec: ParamSpec): Float {
         val s = slotAt(lane, col) ?: return 0f
-        val def = RigCatalog.byId(s.moduleId) ?: return 0f
-        val idx = def.paramKeys.indexOf(key)
-        val range = def.params.getOrNull(idx) ?: return 0f
-        val v = s.params[key] ?: range[2]
-        val (min, max) = range[0] to range[1]
-        return if (max > min) ((v - min) / (max - min)).coerceIn(0f, 1f) else 0f
+        val v = s.params[spec.key] ?: spec.def
+        return if (spec.max > spec.min) ((v - spec.min) / (spec.max - spec.min)).coerceIn(0f, 1f) else 0f
     }
 
-    fun paramValue(lane: Int, col: Int, key: String): Float {
-        val s = slotAt(lane, col) ?: return 0f
-        val def = RigCatalog.byId(s.moduleId) ?: return 0f
-        val idx = def.paramKeys.indexOf(key)
-        val range = def.params.getOrNull(idx) ?: return 0f
-        return s.params[key] ?: range[2]
+    fun paramValue(lane: Int, col: Int, spec: ParamSpec): Float {
+        val s = slotAt(lane, col) ?: return spec.def
+        return s.params[spec.key] ?: spec.def
     }
 
     /* ── picker ────────────────────────────────────────────────────── */
@@ -331,7 +319,6 @@ class TetradModel(
         val (lane, col) = pickerTarget ?: return
         val asset = preset.lanes.getOrNull(lane)?.getOrNull(col)?.asset
         rig.assignModule(lane, col, moduleId, asset)
-        if (pickerReplace && selectedSlot == null) selectSlot(lane, col)
         dirty = true
         closePicker()
         showToast("${RigCatalog.byId(moduleId)?.name ?: "Block"} added")
@@ -344,7 +331,10 @@ class TetradModel(
     }
 
     fun loadPreset(entry: PresetEntry) {
-        if (repository.loadIntoLive(entry.id)) {
+        val ok = if (entry.factory) {
+            FactoryPresets.all.firstOrNull { it.id == entry.id }?.let { rig.loadPreset(it); true } ?: false
+        } else repository.loadIntoLive(entry.id)
+        if (ok) {
             selectedSlot = null
             dirty = false
             showToast("Loaded ${entry.title}")
@@ -354,7 +344,7 @@ class TetradModel(
     }
 
     fun newPreset() {
-        val base = preset.copy(
+        val base = LiveRigManager.defaultPreset().copy(
             id = uniqueId(),
             title = "New Preset",
             lanes = List(4) { List(8) { null } },
@@ -381,7 +371,7 @@ class TetradModel(
     /** Save-as target slot 0..31 (bank 1-4, letters A-H). Occupied slots are overwritten. */
     fun saveToSlot(slotIndex: Int, name: String) {
         val existing = presets.getOrNull(slotIndex)
-        if (existing != null) {
+        if (existing != null && !existing.factory) {
             val p = preset.copy(id = existing.id, title = name)
             repository.savePreset(p)
             rig.loadPreset(p)
@@ -409,37 +399,68 @@ class TetradModel(
         showToast("Renamed")
     }
 
-    /* ── scenes ────────────────────────────────────────────────────── */
+    /* ── scenes (QC snapshots) ─────────────────────────────────────── */
     fun selectScene(i: Int) {
-        selectedScene = i
+        rig.recallScene(i)
         showToast("Scene ${'A' + i}: ${scenes[i].name}")
+        dirty = true
     }
 
     fun openSceneDraft(i: Int) {
         draftSceneIdx = i
         draftSceneName = scenes[i].name
-        draftSceneSwatch = scenes[i].swatch
+        draftSceneSwatch = swatchIdx[i]
         sceneDraft = true
     }
 
     fun commitSceneDraft() {
-        val s = scenes.toMutableList()
-        s[draftSceneIdx] = TScene(draftSceneName.trim().ifEmpty { "Scene ${'A' + draftSceneIdx}" }, draftSceneSwatch)
-        scenes = s
+        // store the CURRENT chain state into the scene slot with the new name
+        rig.recallScene(draftSceneIdx)
+        rig.storeScene(draftSceneIdx)
+        // rename: RigScene name is immutable in the snapshot API — rewrite via preset copy
+        val scenes = preset.scenes.toMutableList()
+        scenes[draftSceneIdx] = scenes[draftSceneIdx].copy(
+            name = draftSceneName.trim().ifEmpty { "Scene ${'A' + draftSceneIdx}" }, stored = true
+        )
+        rig.loadPreset(preset.copy(scenes = scenes, activeScene = draftSceneIdx))
+        val sw = swatchIdx.toMutableList()
+        sw[draftSceneIdx] = draftSceneSwatch
+        swatchIdx = sw
         sceneDraft = false
         saveUiPrefs()
+        dirty = true
     }
 
     fun copySceneTo(from: Int, to: Int) {
-        // copy = select target (names/colors stay per-scene)
-        selectedScene = to
-        showToast("Scene ${'A' + to} selected")
+        val src = scenes.getOrNull(from) ?: return
+        val list = scenes.toMutableList()
+        list[to] = src.copy(name = src.name)
+        rig.loadPreset(preset.copy(scenes = list))
+        dirty = true
+        showToast("Scene ${'A' + from} copied into ${'A' + to}")
+    }
+
+    /* ── stage mode (QC header mode row) ───────────────────────────── */
+    fun cycleStageMode() {
+        val next = when (preset.stageMode) {
+            RigStageMode.PRESET -> RigStageMode.SCENE
+            RigStageMode.SCENE -> RigStageMode.STOMP
+            RigStageMode.STOMP -> RigStageMode.PRESET
+            RigStageMode.HYBRID -> RigStageMode.PRESET
+        }
+        rig.setStageMode(next)
+        dirty = true
     }
 
     /* ── looper ────────────────────────────────────────────────────── */
     fun looperTap(action: Int) {
         // 0 duplicate 1 one-shot 2 half-speed 3 punch-in 4 overdub 5 play 6 reverse 7 undo
         when (action) {
+            2 -> {
+                loopHalf = !loopHalf
+                engineBridge.looperSetPlayback(loopReverse, loopHalf)
+                showToast(if (loopHalf) "Half Speed ON" else "Half Speed OFF")
+            }
             4 -> rig.transportAction(
                 if (transport.value == LiveRigManager.Transport.REC) LiveRigManager.Transport.OVERDUB
                 else LiveRigManager.Transport.STOPPED
@@ -448,7 +469,15 @@ class TetradModel(
                 if (transport.value == LiveRigManager.Transport.PLAY) LiveRigManager.Transport.STOPPED
                 else LiveRigManager.Transport.PLAY
             )
-            7 -> showToast("Looper: Undo")
+            6 -> {
+                loopReverse = !loopReverse
+                engineBridge.looperSetPlayback(loopReverse, loopHalf)
+                showToast(if (loopReverse) "Reverse ON" else "Reverse OFF")
+            }
+            7 -> {
+                val undone = engineBridge.looperUndo(false)
+                showToast(if (undone) "Looper: Undo" else "Nothing to undo")
+            }
             else -> {
                 if (loopSeconds.value <= 0.5) rig.allocateLoop(60.0)
                 showToast("Looper: ${listOf("Duplicate", "One Shot", "Half Speed", "Punch In", "Overdub", "Play", "Reverse", "Undo")[action]}")
@@ -481,7 +510,8 @@ class TetradModel(
     }
 
     fun changeBpm(v: Int) {
-        bpm = v.coerceIn(20, 300)
+        val clamped = v.coerceIn(20, 300)
+        rig.setBpm(clamped)
         if (metronomePlaying) metronome?.update(metronomeConfig())
         saveUiPrefs()
     }
@@ -492,8 +522,7 @@ class TetradModel(
         lastTapMs = now
         if (last > 0 && now - last < 2500) {
             val interval = (now - last).toFloat()
-            val newBpm = (60000f / interval).toInt().coerceIn(20, 300)
-            changeBpm(newBpm)
+            changeBpm((60000f / interval).toInt())
         }
     }
     private var lastTapMs = 0L
@@ -503,36 +532,37 @@ class TetradModel(
         tunerRef = v.coerceIn(430f, 450f)
     }
 
-    /* ── persistence (scenes, theme, tempo prefs) ──────────────────── */
+    /* ── persistence (theme, swatches, click prefs) ────────────────── */
     private fun uiPrefsPath() = "${rigPresetsDir()}/.tetrad-ui.json"
     private val uiJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
     @kotlinx.serialization.Serializable
     private data class UiPrefs(
-        val scenes: List<List<Int>> = emptyList(),   // name codepoints? keep simple: name index refs
-        val sceneNames: List<String> = emptyList(),
         val sceneSwatches: List<Int> = emptyList(),
         val theme: String = "stock",
-        val bpm: Int = 100,
+        val clickVolume: Double = 0.85,
+        val clickSound: Int = 0,
+        val beats: Int = 4,
     )
 
     private fun restoreUiPrefs() {
         val text = rigReadText(uiPrefsPath()) ?: return
         val prefs = runCatching { uiJson.decodeFromString<UiPrefs>(text) }.getOrNull() ?: return
-        if (prefs.sceneNames.size == 8 && prefs.sceneSwatches.size == 8) {
-            scenes = (0 until 8).map { TScene(prefs.sceneNames[it], prefs.sceneSwatches[it]) }
-        }
+        if (prefs.sceneSwatches.size == 8) swatchIdx = prefs.sceneSwatches
         themeId = prefs.theme
         palette = themeById(prefs.theme)
-        bpm = prefs.bpm
+        clickVolume = prefs.clickVolume
+        clickSound = prefs.clickSound
+        beats = prefs.beats
     }
 
     fun saveUiPrefs() {
         val prefs = UiPrefs(
-            sceneNames = scenes.map { it.name },
-            sceneSwatches = scenes.map { it.swatch },
+            sceneSwatches = swatchIdx,
             theme = themeId,
-            bpm = bpm,
+            clickVolume = clickVolume,
+            clickSound = clickSound,
+            beats = beats,
         )
         rigWriteText(uiPrefsPath(), uiJson.encodeToString(UiPrefs.serializer(), prefs))
     }
@@ -550,6 +580,8 @@ class TetradModel(
         peakL = l; peakR = r
         pitchHz = rig.pitchHz.value
         loopHead = rig.headSeconds.value
+        loopReverse = rig.loopReverse.value
+        loopHalf = rig.loopHalf.value
         if (metronomePlaying) beatDots = metronomeProvider()?.beat?.value ?: -1
         pollUsb()
     }
@@ -578,75 +610,88 @@ fun uniqueId(): String =
     "preset-" + kotlin.random.Random.nextInt(0x100000, 0xFFFFFFF).toString(16) +
         "-" + nowMs().toString(16)
 
-/** Category hue for a rig module (QC stock block colours). */
-fun blockHue(moduleId: Int, category: RigCategory): Color = when (moduleId) {
-    RigModules.EQ7 -> BlockHue.EQ
-    RigModules.IR_CUSTOM -> BlockHue.CAB
-    else -> when (category) {
-        RigCategory.DYNAMICS -> BlockHue.DYNAMICS
-        RigCategory.OVERDRIVE -> BlockHue.DRIVE
-        RigCategory.AMP -> BlockHue.AMP
-        RigCategory.CAB_EQ -> BlockHue.CAB
-        RigCategory.MODULATION -> BlockHue.MODULATION
-        RigCategory.DELAY -> BlockHue.TIME
-        RigCategory.PITCH -> BlockHue.PITCH
-        RigCategory.REVERB -> BlockHue.TIME
-        RigCategory.UTILITY -> BlockHue.NEUTRAL
+/** QC stock block colour for a catalog module (fixed data hues). */
+fun blockHue(item: CatalogModuleItem): Color = when (item.key) {
+    "eq7", "eq5", "eq3" -> BlockHue.EQ
+    "ir" -> BlockHue.CAB
+    else -> when (item.category) {
+        RigCategoryGroup.DRIVE -> BlockHue.DRIVE
+        RigCategoryGroup.AMPLIFIERS -> BlockHue.AMP
+        RigCategoryGroup.CABINETS -> BlockHue.CAB
+        RigCategoryGroup.MODULATION -> BlockHue.MODULATION
+        RigCategoryGroup.DELAY -> BlockHue.TIME
+        RigCategoryGroup.REVERB -> BlockHue.TIME
+        RigCategoryGroup.DYNAMICS_EQ -> BlockHue.DYNAMICS
+        RigCategoryGroup.PITCH_SYNTH -> BlockHue.PITCH
+        RigCategoryGroup.UTILITY -> BlockHue.NEUTRAL
     }
 }
 
-fun blockIcon(moduleId: Int, category: RigCategory): TIcon = when (moduleId) {
-    RigModules.GATE, RigModules.COMP -> TIcon.Dyn
-    RigModules.WAH -> TIcon.Drive
-    RigModules.CAB412V30, RigModules.CAB212JEN, RigModules.CAB810, RigModules.ACBODY, RigModules.IR_CUSTOM -> TIcon.Cab
-    RigModules.EQ7 -> TIcon.EqBars
-    RigModules.NAM, RigModules.TWIN65, RigModules.TOPBOOST30, RigModules.PLEXI59,
-    RigModules.DUALRECT, RigModules.I6505, RigModules.BASS810HEAD,
-    RigModules.WOODWORK, RigModules.KEYS -> TIcon.Amp
-    RigModules.CHORUS, RigModules.PHASER4, RigModules.FLANGER, RigModules.TREMOLO, RigModules.ROTARY -> TIcon.Mod
-    RigModules.BBD_ECHO, RigModules.DIG_DELAY -> TIcon.Wave
-    RigModules.POLY_SHIFT, RigModules.SUB_OCT -> TIcon.PitchShift
-    RigModules.SPRING63, RigModules.HALL_SHIMMER -> TIcon.Verb
-    RigModules.VOLPED -> TIcon.Pedal
-    else -> when (category) {
-        RigCategory.OVERDRIVE -> TIcon.Drive
-        RigCategory.DYNAMICS -> TIcon.Dyn
-        RigCategory.AMP -> TIcon.Amp
-        RigCategory.CAB_EQ -> TIcon.Cab
-        RigCategory.MODULATION -> TIcon.Mod
-        RigCategory.DELAY -> TIcon.Wave
-        RigCategory.PITCH -> TIcon.PitchShift
-        RigCategory.REVERB -> TIcon.Verb
-        RigCategory.UTILITY -> TIcon.Pedal
-    }
+fun blockIcon(item: CatalogModuleItem): TIcon = when (item.category) {
+    RigCategoryGroup.AMPLIFIERS -> TIcon.Amp
+    RigCategoryGroup.CABINETS -> TIcon.Cab
+    RigCategoryGroup.DRIVE -> TIcon.Drive
+    RigCategoryGroup.MODULATION -> TIcon.Mod
+    RigCategoryGroup.DELAY -> TIcon.Wave
+    RigCategoryGroup.REVERB -> TIcon.Verb
+    RigCategoryGroup.DYNAMICS_EQ -> TIcon.Dyn
+    RigCategoryGroup.PITCH_SYNTH -> TIcon.PitchShift
+    RigCategoryGroup.UTILITY -> TIcon.Pedal
 }
 
-private val PARAM_LABELS = mapOf(
-    "thresh" to "THRESH", "release" to "RELEASE", "depth" to "DEPTH",
-    "gainRed" to "GAIN RED", "ratio" to "RATIO", "makeup" to "MAKEUP",
-    "drive" to "DRIVE", "tone" to "TONE", "level" to "LEVEL",
-    "inputTrim" to "INPUT TRIM", "outputTrim" to "OUTPUT TRIM", "character" to "CHARACTER",
-    "lowCut" to "LOW CUT", "highCut" to "HIGH CUT", "mix" to "MIX",
-    "time" to "TIME", "repeats" to "REPEATS", "pingpong" to "PING PONG",
-)
+fun categoryName(c: RigCategoryGroup): String = when (c) {
+    RigCategoryGroup.AMPLIFIERS -> "Amps"
+    RigCategoryGroup.CABINETS -> "Cabs & IR"
+    RigCategoryGroup.DRIVE -> "Drive"
+    RigCategoryGroup.MODULATION -> "Modulation"
+    RigCategoryGroup.DELAY -> "Delay"
+    RigCategoryGroup.REVERB -> "Reverb"
+    RigCategoryGroup.DYNAMICS_EQ -> "Dynamics & EQ"
+    RigCategoryGroup.PITCH_SYNTH -> "Pitch & Synth"
+    RigCategoryGroup.UTILITY -> "Utility"
+}
 
-private val PARAM_UNITS = mapOf(
-    "thresh" to "dB", "release" to "ms", "depth" to "%",
-    "gainRed" to "dB", "ratio" to ":1", "makeup" to "dB",
-    "inputTrim" to "dB", "outputTrim" to "dB", "character" to "%",
-    "lowCut" to "Hz", "highCut" to "Hz", "mix" to "%",
-    "time" to "ms", "repeats" to "%", "pingpong" to "%", "level" to "%",
-)
+fun blockIconForCategory(c: RigCategoryGroup): TIcon = when (c) {
+    RigCategoryGroup.AMPLIFIERS -> TIcon.Amp
+    RigCategoryGroup.CABINETS -> TIcon.Cab
+    RigCategoryGroup.DRIVE -> TIcon.Drive
+    RigCategoryGroup.MODULATION -> TIcon.Mod
+    RigCategoryGroup.DELAY -> TIcon.Wave
+    RigCategoryGroup.REVERB -> TIcon.Verb
+    RigCategoryGroup.DYNAMICS_EQ -> TIcon.Dyn
+    RigCategoryGroup.PITCH_SYNTH -> TIcon.PitchShift
+    RigCategoryGroup.UTILITY -> TIcon.Pedal
+}
 
-fun paramLabel(key: String): String = PARAM_LABELS[key] ?: key.uppercase()
-fun paramUnit(key: String): String = PARAM_UNITS[key] ?: ""
+/* numeric formatting per unit family */
+fun formatSpec(spec: ParamSpec, v: Float): String = when {
+    spec.unit == "Hz" && v >= 1000 -> decString(v / 1000f, 1) + "k"
+    spec.unit == "Hz" || spec.unit == "ms" -> kotlin.math.round(v).toInt().toString()
+    v == v.toInt().toFloat() -> v.toInt().toString()
+    else -> decString(v, 1)
+}
 
-fun formatParam(key: String, v: Float): String {
-    return when (key) {
-        "time", "release", "lowCut", "highCut" -> if (v >= 1000) String.format("%.1fk", v / 1000f) else v.toInt().toString()
-        "ratio" -> String.format("%.1f", v)
-        else -> if (v == v.toInt().toFloat()) v.toInt().toString() else String.format("%.1f", v)
-    }
+/* ── multiplatform decimal formatting (java.util.String.format is JVM-only) ── */
+private val POW10 = intArrayOf(1, 10, 100, 1000, 10000)
+
+fun decString(v: Float, decimals: Int): String {
+    if (decimals <= 0) return kotlin.math.round(v).toInt().toString()
+    val p = POW10[decimals.coerceIn(1, 4)]
+    val scaled = kotlin.math.round(v * p).toInt()
+    val sign = if (scaled < 0) "-" else ""
+    val a = kotlin.math.abs(scaled)
+    val ip = a / p
+    var frac = (a % p).toString()
+    while (frac.length < decimals) frac = "0" + frac
+    return sign + ip.toString() + "." + frac
+}
+
+fun signedString(v: Float, decimals: Int): String =
+    (if (v >= 0f) "+" else "-") + decString(kotlin.math.abs(v), decimals)
+
+fun mmss(seconds: Double): String {
+    val total = seconds.toInt().coerceAtLeast(0)
+    return (total / 60).toString() + ":" + (total % 60).toString().padStart(2, '0')
 }
 
 /* tuner note math */

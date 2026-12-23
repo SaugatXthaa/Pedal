@@ -62,10 +62,10 @@ fun DrawScope.icon(it: TIcon, x: Float, y: Float, size: Int, color: Color, strok
                 })
                 stroke(p {
                     for (i in 0 until 8) {
-                        val a = Math.toRadians((i * 45).toDouble())
+                        val a = (i * 45.0 * kotlin.math.PI / 180.0)
                         val r0 = 6.8 * s; val r1 = 9.2 * s
-                        line((12 + r0 * Math.cos(a)).toFloat(), (12 + r0 * Math.sin(a)).toFloat(),
-                            (12 + r1 * Math.cos(a)).toFloat(), (12 + r1 * Math.sin(a)).toFloat())
+                        line((12 + r0 * kotlin.math.cos(a)).toFloat(), (12 + r0 * kotlin.math.sin(a)).toFloat(),
+                            (12 + r1 * kotlin.math.cos(a)).toFloat(), (12 + r1 * kotlin.math.sin(a)).toFloat())
                     }
                 })
             }
@@ -427,9 +427,9 @@ fun DrawScope.icon(it: TIcon, x: Float, y: Float, size: Int, color: Color, strok
                 stroke(p { addOval(Rect(Offset(12 * s, 12 * s), 4.5f * s)) })
                 stroke(p {
                     for (i in 0 until 8) {
-                        val a = Math.toRadians((i * 45).toDouble())
-                        line((12 + 7.2 * Math.cos(a)).toFloat(), (12 + 7.2 * Math.sin(a)).toFloat(),
-                            (12 + 9.4 * Math.cos(a)).toFloat(), (12 + 9.4 * Math.sin(a)).toFloat())
+                        val a = (i * 45.0 * kotlin.math.PI / 180.0)
+                        line((12 + 7.2 * kotlin.math.cos(a)).toFloat(), (12 + 7.2 * kotlin.math.sin(a)).toFloat(),
+                            (12 + 9.4 * kotlin.math.cos(a)).toFloat(), (12 + 9.4 * kotlin.math.sin(a)).toFloat())
                     }
                 })
             }

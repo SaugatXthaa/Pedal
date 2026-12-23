@@ -5,6 +5,9 @@ cmake_minimum_required(VERSION 3.22)
 project(rigdsp LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# static FLAC/oboe objects are linked INTO the Android shared lib — everything
+# must be -fPIC or the arm64 link fails with R_X86_64_32S-style relocations
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ── hard RT flags: no exceptions across the C ABI, no debug penalty ──
 set(RIG_FLAGS "-O3 -ffast-math -fno-math-errno -fvectorize -fno-stack-protector")
@@ -14,12 +17,30 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm|aarch64")
     add_compile_options(-ffp-contract=fast)
 endif()
 
-add_library(rigdsp STATIC
-    src/RigEngine.cpp
-    src/Effects.cpp
-    src/NamModel.cpp
-    src/IRLoader.cpp
-)
+# ── the DSP core ─────────────────────────────────────────────────────────
+#   Android → SHARED librigdsp.so + the Oboe JNI/audio bridge in
+#   android/OboeAudioEngine.cpp (RigEngineJni.kt does
+#   System.loadLibrary("rigdsp") — a static-only target never ships a .so and
+#   the app crashed with UnsatisfiedLinkError at first rig use).
+#   Desktop → STATIC library for the rigsmoke test harness.
+if(ANDROID)
+    add_library(rigdsp SHARED
+        src/RigEngine.cpp
+        src/Effects.cpp
+        src/NamModel.cpp
+        src/IRLoader.cpp
+        android/OboeAudioEngine.cpp
+    )
+    add_subdirectory(third_party/oboe EXCLUDE_FROM_ALL)
+    target_link_libraries(rigdsp PRIVATE oboe log android)
+else()
+    add_library(rigdsp STATIC
+        src/RigEngine.cpp
+        src/Effects.cpp
+        src/NamModel.cpp
+        src/IRLoader.cpp
+    )
+endif()
 target_include_directories(rigdsp PUBLIC include)
 target_compile_options(rigdsp PRIVATE -fvisibility=hidden)
 

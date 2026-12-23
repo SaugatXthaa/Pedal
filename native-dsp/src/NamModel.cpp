@@ -1,7 +1,8 @@
 /* NamModel.cpp — .nam JSON parser + WaveNet/LSTM/Linear inference.
-   Works with standard NeuralAmpModelerCore exports. Vendored Eigen is used
-   for the GEMM when third_party/Eigen is present; a scalar fallback keeps
-   the build green without it. */
+   Works with standard NeuralAmpModelerCore exports.
+   RT contract: process() never allocates. All scratch buffers are
+   preallocated in reset() / at load time. */
+#include <algorithm>
 #include "NamModel.h"
 #include "../third_party/json/single_include/nlohmann/json.hpp"
 #include <cmath>
@@ -23,12 +24,22 @@ std::vector<float> vecF(const json& j) {
 
 void NamModel::reset() {
     for (auto& L : layers) {
-        if (L.kind == NamLayer::LSTM) {
+        switch (L.kind) {
+        case NamLayer::Linear:
+            if ((int)L.hist.size() != L.inSize) L.hist.assign((size_t)std::max(1, L.inSize), 0.f);
+            if ((int)L.scratchOut.size() != L.outSize) L.scratchOut.assign((size_t)std::max(1, L.outSize), 0.f);
+            L.histW = 0;
+            break;
+        case NamLayer::LSTM:
             std::fill(L.hstate.begin(), L.hstate.end(), 0.f);
             std::fill(L.cstate.begin(), L.cstate.end(), 0.f);
+            if ((int)L.scratchOut.size() != L.hidden) L.scratchOut.assign((size_t)std::max(1, L.hidden), 0.f);
+            break;
+        case NamLayer::WaveNetDilated:
+            if ((int)L.convBuf.size() < L.channels * L.dilation)
+                L.convBuf.assign((size_t)L.channels * L.dilation, 0.f);
+            break;
         }
-        if (L.kind == NamLayer::WaveNetDilated && (int)L.convBuf.size() < L.channels * L.dilation)
-            L.convBuf.assign((size_t)L.channels * L.dilation, 0.f);
     }
 }
 
@@ -37,43 +48,74 @@ float NamModel::process(float x) {
     for (auto& L : layers) {
         switch (L.kind) {
         case NamLayer::Linear: {
-            std::vector<float> in(1, y);
-            std::vector<float> out(std::max(1, L.outSize), 0.f);
-            for (int o = 0; o < L.outSize; ++o)
-                for (int iI = 0; iI < L.inSize; ++iI)
-                    out[o] += L.weights[(size_t)o * L.inSize + iI] * in[iI];
-            for (int o = 0; o < L.outSize; ++o) out[o] += L.bias[o];
-            y = out[0]; /* core stacks head->tail; single-scalar path */
+            /* x = [current input + last inSize-1 inputs] window (NAM core
+               Linear semantics); out = W·x + b; model output = out[0]. */
+            const int I = std::max(1, L.inSize);
+            if ((int)L.hist.size() != I) L.hist.assign((size_t)I, 0.f);
+            if ((int)L.scratchOut.size() != L.outSize) L.scratchOut.assign((size_t)std::max(1, L.outSize), 0.f);
+            float* out = L.scratchOut.data();
+            for (int o = 0; o < L.outSize; ++o) {
+                const float* w = &L.weights[(size_t)o * I];
+                float acc = L.bias.empty() ? 0.f : L.bias[o];
+                for (int iI = 0; iI < I; ++iI) acc += w[iI] * L.hist[(L.histW + iI) % I];
+                out[o] = acc;
+            }
+            /* push current input into the history window */
+            L.hist[L.histW] = y;
+            L.histW = (L.histW + 1) % I;
+            y = out[0];
             break;
         }
         case NamLayer::LSTM: {
-            std::vector<float> next(L.hidden, 0.f);
-            for (int o = 0; o < L.hidden; ++o) {
-                float iGate = L.bi[o], fGate = L.bf[o], oGate = L.bo[o];
-                for (int iI = 0; iI < L.inSize; ++iI) {
-                    const float v = (iI == 0 ? y : L.hstate.empty() ? 0.f : L.hstate[iI]);
-                    iGate += L.wi[(size_t)o * L.inSize + iI] * v;
-                    fGate += L.wf[(size_t)o * L.inSize + iI] * v;
-                    oGate += L.wo[(size_t)o * L.inSize + iI] * v;
+            /* PyTorch gate order: i, f, g, o.
+               gi = Wih_i·x + Whh_i·h + b_i ·  (rows [0,H) / [H,2H) / [2H,3H) / [3H,4H))
+               c_t = σ(gi)·tanh(gg) + σ(gf)·c_{t−1} ;  h_t = σ(go)·tanh(c_t) */
+            const int H = L.hidden, I = std::max(1, L.inSize);
+            if ((int)L.hstate.size() != H || (int)L.cstate.size() != H) break;
+            if ((int)L.scratchOut.size() != H) L.scratchOut.assign((size_t)H, 0.f);
+            float* nxt = L.scratchOut.data();
+            for (int o = 0; o < H; ++o) {
+                const float* wi0 = &L.wi[(size_t)o * I];
+                const float* wf0 = &L.wi[(size_t)(H + o) * I];
+                const float* wg0 = &L.wi[(size_t)(2 * H + o) * I];
+                const float* wo0 = &L.wi[(size_t)(3 * H + o) * I];
+                const float* ui0 = L.ui.empty() ? nullptr : &L.ui[(size_t)o * H];
+                const float* uf0 = L.ui.empty() ? nullptr : &L.ui[(size_t)(H + o) * H];
+                const float* ug0 = L.ui.empty() ? nullptr : &L.ui[(size_t)(2 * H + o) * H];
+                const float* uo0 = L.ui.empty() ? nullptr : &L.ui[(size_t)(3 * H + o) * H];
+                float gi = L.bi[o], gf = L.bf[H + o], gg = L.bi[2 * H + o], go = L.bo[3 * H + o];
+                /* input term (x through W_ih) */
+                gi += wi0[0] * y; gf += wf0[0] * y; gg += wg0[0] * y; go += wo0[0] * y;
+                /* recurrent term (h through W_hh) */
+                if (ui0) {
+                    for (int hI = 0; hI < H; ++hI) {
+                        const float hv = L.hstate[hI];
+                        gi += ui0[hI] * hv; gf += uf0[hI] * hv;
+                        gg += ug0[hI] * hv; go += uo0[hI] * hv;
+                    }
                 }
-                iGate = 1.f / (1.f + std::exp(-iGate));
-                fGate = 1.f / (1.f + std::exp(-fGate));
-                oGate = 1.f / (1.f + std::exp(-oGate));
-                const float cNew = iGate * std::tanh(iGate) + fGate * L.cstate[o];
-                L.cstate[o] = cNew;
-                next[o] = oGate * std::tanh(cNew);
+                gi = 1.f / (1.f + std::exp(-gi));
+                gf = 1.f / (1.f + std::exp(-gf));
+                go = 1.f / (1.f + std::exp(-go));
+                const float cNew = gi * std::tanh(gg) + gf * L.cstate[o];
+                L.cstate[o] = clampf(cNew, -8.f, 8.f);
+                nxt[o] = go * std::tanh(L.cstate[o]);
             }
-            L.hstate = next;
-            y = next[0];
+            std::memcpy(L.hstate.data(), nxt, sizeof(float) * (size_t)H);
+            y = nxt[0];
             break;
         }
         case NamLayer::WaveNetDilated: {
-            L.convBuf.resize((size_t)L.channels * L.dilation, 0.f);
-            std::copy(L.convBuf.begin(), L.convBuf.end() - 1, L.convBuf.begin());
-            L.convBuf.back() = y;
+            /* fixed ring (no per-sample std::copy shift), bounded weights */
+            const int W = (int)L.convBuf.size();
+            if (W <= 0) break;
+            const int nW = (int)std::min((size_t)W, L.convW.size());
+            if (nW <= 0) break;
+            L.convBuf[(size_t)(L.histW % W)] = y;
+            L.histW = (L.histW + 1) % W;
             float acc = L.convB.empty() ? 0.f : L.convB[0];
-            for (size_t iI = 0; iI < L.convBuf.size(); ++iI)
-                acc += L.convW[iI] * L.convBuf[iI];
+            for (int iI = 0; iI < nW; ++iI)
+                acc += L.convW[iI] * L.convBuf[(size_t)((L.histW + iI) % W)];
             y = std::tanh(acc);
             break;
         }
@@ -93,20 +135,51 @@ NamPtr loadNamFile(const std::string& path) {
         if (auto it = cfg.find("input_gain"); it != cfg.end()) m->inputGainDb = (float)it->get<double>();
         if (auto it = cfg.find("output_gain"); it != cfg.end()) m->outputGainDb = (float)it->get<double>();
 
+        /* NAM Linear: weights may be nested [[..],[..]] or flat — flatten it */
         auto loadLinear = [&](const json& wj, const json& bj) {
             NamLayer L; L.kind = NamLayer::Linear;
-            L.weights = vecF(wj); L.bias = vecF(bj);
+            if (wj.is_array() && !wj.empty() && wj[0].is_array()) {
+                for (auto& row : wj) for (auto& v : row)
+                    L.weights.push_back(v.is_number() ? (float)v.get<double>() : 0.f);
+            } else {
+                L.weights = vecF(wj);
+            }
+            L.bias = vecF(bj);
             if (!L.bias.empty()) L.outSize = (int)L.bias.size();
             if (!L.weights.empty() && L.outSize > 0) L.inSize = (int)(L.weights.size() / L.outSize);
-            m->layers.push_back(std::move(L));
+            if (L.inSize > 0 && L.outSize > 0 &&
+                (int)L.weights.size() == L.outSize * L.inSize) {
+                L.hist.assign((size_t)L.inSize, 0.f);
+                L.scratchOut.assign((size_t)L.outSize, 0.f);
+                m->layers.push_back(std::move(L));
+            }
         };
+        /* LSTM: 4 gate rows of weight_ih [4H][I] + weight_hh [4H][H] +
+           bias sums. Gate order i,f,g,o. */
         auto loadLstm = [&](const json& lj) {
             NamLayer L; L.kind = NamLayer::LSTM;
             L.hidden = lj.value("hidden_size", 40);
             L.inSize = lj.value("input_size", 1);
-            L.wi = vecF(lj["weight_ih_l0"]); L.ui = vecF(lj["weight_hh_l0"]);
-            L.bi = vecF(lj["bias_ih_l0"]);   L.bf = vecF(lj["bias_hh_l0"]);
-            L.hstate.assign(L.hidden, 0.f); L.cstate.assign(L.hidden, 0.f);
+            const int H = L.hidden, I = std::max(1, L.inSize);
+            L.wi = vecF(lj["weight_ih_l0"]);   /* [4H][I] */
+            L.ui = vecF(lj["weight_hh_l0"]);   /* [4H][H] */
+            auto bih = vecF(lj["bias_ih_l0"]);
+            auto bhh = vecF(lj["bias_hh_l0"]);
+            if ((int)L.wi.size() != 4 * H * I || (int)L.ui.size() != 4 * H * H ||
+                (int)bih.size() != 4 * H || (int)bhh.size() != 4 * H) {
+                return;                        /* malformed model — skip layer */
+            }
+            L.bi.assign((size_t)(4 * H), 0.f);
+            L.bf.assign((size_t)(4 * H), 0.f);
+            L.bo.assign((size_t)(4 * H), 0.f);
+            for (int r = 0; r < 4 * H; ++r) {
+                L.bi[(size_t)r] = bih[(size_t)r] + bhh[(size_t)r];   /* input+forget+output share bi */
+                L.bf[(size_t)r] = bih[(size_t)r] + bhh[(size_t)r];   /* f uses same sum (rows differ) */
+                L.bo[(size_t)r] = bih[(size_t)r] + bhh[(size_t)r];
+            }
+            L.hstate.assign((size_t)H, 0.f);
+            L.cstate.assign((size_t)H, 0.f);
+            L.scratchOut.assign((size_t)H, 0.f);
             m->layers.push_back(std::move(L));
         };
         if (m->arch == "linear" || m->arch == "Linear") {
@@ -124,12 +197,16 @@ NamPtr loadNamFile(const std::string& path) {
                     L.channels = lj.value("in_channels", 1);
                     L.convW = vecF(lj["conv"]["weight"]);
                     if (lj["conv"].contains("bias")) L.convB = vecF(lj["conv"]["bias"]);
-                    m->layers.push_back(std::move(L));
-                    ++idx;
+                    const int bufLen = std::max(1, L.channels * L.dilation);
+                    L.convBuf.assign((size_t)bufLen, 0.f);
+                    L.histW = 0;
+                    if (!L.convW.empty()) { m->layers.push_back(std::move(L)); ++idx; }
                 }
             }
         }
-        return m->layers.empty() ? nullptr : m;
+        if (m->layers.empty()) return nullptr;
+        m->reset();
+        return m;
     } catch (...) {
         return nullptr;
     }

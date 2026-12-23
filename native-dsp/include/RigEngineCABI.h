@@ -33,7 +33,9 @@ typedef enum RigInstrument {
 
 typedef enum RigRoutingMode {
     RIG_ROUTING_SERIAL = 0,     /* L1 -> L2 -> L3 -> L4 */
-    RIG_ROUTING_PARALLEL = 1    /* (L1||L2) -> (L3||L4), balance per pair */
+    RIG_ROUTING_PARALLEL = 1,   /* (L1||L2) -> (L3||L4), balance per pair */
+    RIG_ROUTING_CROSSOVER = 2,  /* (L1+L2)=low band, (L3+L4)=high band */
+    RIG_ROUTING_WETDRY = 3      /* L1 dry · L2 wet-L · L3 wet-R · L4 aux */
 } RigRoutingMode;
 
 typedef enum RigLoopFormat {
@@ -72,6 +74,7 @@ void      rig_midi_in(RigHandle h, const uint8_t* bytes, int len);
 
 /* ── parameters (relaxed atomics — safe from any thread) ───────────── */
 void      rig_set_param(RigHandle h, int lane, int slot, int param_index, float value);
+void      rig_set_phase(RigHandle h, int lane, int slot, int ph);   /* PHASE Ø polarity slot */
 float     rig_get_param(RigHandle h, int lane, int slot, int param_index);
 void      rig_set_bypass(RigHandle h, int lane, int slot, int bypassed);
 void      rig_set_instrument(RigHandle h, RigInstrument inst);
@@ -105,6 +108,21 @@ void      rig_set_master_volume(RigHandle h, float v);
 void      rig_set_stereo_width(RigHandle h, float pct /* 0..180 */);
 void      rig_set_room_air(RigHandle h, float pct /* 0..100 */);
 void      rig_set_loop_level(RigHandle h, float v);
+
+/* ── workstation: crossover split, drum machine, output EQ, EXP map ── */
+void      rig_set_crossover(RigHandle h, float hz /* 80..500 */);
+/* style -1 = drum machine OFF; bpm 40..240; level 0..1 */
+void      rig_set_drum(RigHandle h, int style, float bpm, float level);
+/* 10-band master output EQ: gains in dB at 31/62/125/250/500/1k/2k/4k/8k/16k */
+void      rig_set_output_eq(RigHandle h, const float* gains10);
+/* EXP1/2 pedal matrix: binds a MIDI CC to a slot parameter range */
+void      rig_set_exp_map(RigHandle h, int pedal /*0=EXP1 1=EXP2*/, int cc,
+                           int lane, int slot, int param_index, float lo, float hi);
+
+/* ── looper playback extras ────────────────────────────────────────── */
+void      rig_looper_set_playback(RigHandle h, int reverse, int half_speed);
+/* undo/redo the last punch segment (call OFF the audio thread) */
+int       rig_looper_undo(RigHandle h, int redo);
 
 #ifdef __cplusplus
 } /* extern "C" */

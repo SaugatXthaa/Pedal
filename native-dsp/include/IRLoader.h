@@ -1,5 +1,5 @@
 /* IRLoader.h — 24-bit WAV IR parse + partitioned FFT convolution
-   (wraps vendored fftconvolver; scalar fallback when absent). */
+   (RT-safe atomic ImpPair swap; full RIFF chunk scan in the parser). */
 #pragma once
 #include "DSPUtils.h"
 #include <memory>
@@ -13,7 +13,8 @@ struct IrData {
     double sampleRate = 48000.0;
 };
 
-/* Reads a .wav IR (16/24-bit PCM or 32f), applies low/high cut biquads. */
+/* Reads a .wav IR (16/24/32-bit PCM or 32f, any chunk order),
+   applies low/high cut biquads. Mono IRs are duplicated to stereo. */
 std::shared_ptr<const IrData> loadIrWav(const std::string& path,
                                         float lowCutHz, float highCutHz);
 
@@ -28,8 +29,8 @@ public:
     void process(float* L, float* R, int n);                      /* RT thread */
 private:
     struct Imp;
-    std::unique_ptr<Imp> impL_, impR_;
-    std::shared_ptr<const IrData> ir_;
+    struct ImpPair;
+    std::shared_ptr<const ImpPair> impPair_;   /* C++17 atomic_load/store swap */
     std::vector<float> inL_, inR_, outL_, outR_;
     int inPos_ = 0;
     bool ready_ = false;

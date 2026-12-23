@@ -39,7 +39,7 @@ actual class UsbAudioDriver actual constructor() {
         engineBridge?.stopAudio()
     }
 
-    actual fun attachEngine(bridge: RigEngineBridge, sampleRateHz: Int) {
+    fun attachEngine(bridge: RigEngineBridge, sampleRateHz: Int) {
         engineBridge = bridge
         sampleRate = sampleRateHz
     }

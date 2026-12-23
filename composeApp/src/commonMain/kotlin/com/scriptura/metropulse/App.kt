@@ -58,6 +58,7 @@ import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.tetrad.TetradStage
 import com.scriptura.metropulse.tetrad.rememberTetradModel
 import com.scriptura.metropulse.tetrad.rememberTetradRigStack
+import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.ScL10n
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
@@ -127,6 +128,8 @@ fun App() {
      * here once; audio hardware itself stays lazy until the stage opens. */
     val tetradStack = rememberTetradRigStack()
     val tetradModel = rememberTetradModel(tetradStack) { engine }
+    /* Tetrad stage (Quad Cortex stock look) — the rig engine stack is wired
+     * here once; audio hardware itself stays lazy until the stage opens. */
     val settings = remember { SettingsStore() }
     val store = remember { ScripturaStore(settings) }
     val scope = rememberCoroutineScope()
@@ -222,6 +225,9 @@ fun App() {
     ScBackHandler(enabled = tab == AppTab.GUITAR) {
         if (!tetradModel.back()) tab = AppTab.DAILY
     }
+    /* the Tetrad stage handles its own back stack first (modals → chain
+     * selection → screen stack); when it is at the Grid the system back
+     * leaves the stage for Home */
 
     val theme = scripturaTheme(dark, pal)
 

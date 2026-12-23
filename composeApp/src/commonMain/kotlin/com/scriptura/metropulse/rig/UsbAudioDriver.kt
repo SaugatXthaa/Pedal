@@ -13,8 +13,6 @@ expect class UsbAudioDriver {
     val devices: StateFlow<List<UsbAudioDevice>>
     /** Instrument input profiles: gain pad dB + HPF Hz per instrument. */
     fun applyProfile(instrument: RigInstrument)
-    /** Bind the duplex engine so hot-plug events reopen the audio pair. */
-    fun attachEngine(bridge: RigEngineBridge, sampleRateHz: Int)
     fun start()
     fun stop()
 }

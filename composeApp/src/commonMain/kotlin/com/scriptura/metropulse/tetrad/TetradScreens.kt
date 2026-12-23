@@ -87,14 +87,15 @@ private fun buildGridHeader(m: TetradModel, l: TetradLayout, p: TetradPalette) {
     drawTitle(l, m, 12, 17, slotLabel, slotColor, nameText, size, p)
 
     // ── mode row (PRESET / SCENE / STOMP) ──
-    val modeLabel = when (m.gigMode) {
-        0 -> "PRESET"; 1 -> "SCENE"; else -> "STOMP"
-    }
-    val modeIcon = when (m.gigMode) {
-        0 -> TIcon.ModePreset; 1 -> TIcon.ModeScene; else -> TIcon.Footswitch
+    val stageMode = m.preset.stageMode
+    val modeLabel = stageMode.label
+    val modeIcon = when (stageMode) {
+        RigStageMode.PRESET -> TIcon.ModePreset
+        RigStageMode.SCENE -> TIcon.ModeScene
+        else -> TIcon.Footswitch
     }
     l.control(TRect(600, 52, 192, 40), "Mode", Look.Bar(Color.Transparent, 0f)) {
-        m.gigMode = (m.gigMode + 1) % 3
+        m.cycleStageMode()
     }
     l.push(TRect(600, 52, 192, 40), modeLabel, Look.Text(TetradFont(22, androidx.compose.ui.text.font.FontWeight.Bold),
         p.text, Align.Right).let { it })
@@ -178,11 +179,11 @@ private fun buildChain(m: TetradModel, l: TetradLayout, p: TetradPalette, bottom
                     tag = ref)
             } else {
                 val def = RigCatalog.byId(slot.moduleId)
-                val hue = def?.let { blockHue(it.id, it.category) }
+                val hue = def?.let { blockHue(it) }
                 val selected = m.selectedSlot == row to col
                 val ghostDrag = m.blockDrag?.first == row to col
-                l.control(b, def?.name ?: "", Look.Block(hue, p.canvas, def?.let { blockIcon(it.id, it.category) },
-                    if (def?.params?.isEmpty() == true && def.paramKeys.isEmpty()) def.badge else null,
+                l.control(b, def?.name ?: "", Look.Block(hue, p.canvas, def?.let { blockIcon(it) },
+                    if (def?.params?.isEmpty() == true) def.badge else null,
                     slot.bypassed, selected, ghostDrag, false),
                     onTap = {
                         if (m.selectedSlot == row to col) m.openPicker(row, col, true)
@@ -214,7 +215,7 @@ private fun buildChain(m: TetradModel, l: TetradLayout, p: TetradPalette, bottom
         val gx = (b.x + off.first).toInt()
         val gy = (b.y + off.second).toInt()
         l.push(TRect(gx, gy, SLOT, SLOT), def.name,
-            Look.Block(blockHue(def.id, def.category), p.canvas, blockIcon(def.id, def.category), null,
+            Look.Block(blockHue(def), p.canvas, blockIcon(def), null,
                 false, false, true, false))
     }
 }
@@ -225,7 +226,7 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
     val (lane, col) = m.selectedSlot ?: return
     val slot = m.slotAt(lane, col) ?: return
     val def = RigCatalog.byId(slot.moduleId) ?: return
-    val hue = blockHue(def.id, def.category)
+    val hue = blockHue(def)
 
     l.push(TRect(0, PANEL_TOP, T_WIDTH, T_HEIGHT - PANEL_TOP), "", Look.Bar(p.background, 0f))
     val header = PANEL_TOP + 8
@@ -246,14 +247,14 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
     // scene selector
     l.push(TRect(502, header, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
     l.control(TRect(506, header, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
-        m.selectedScene = (m.selectedScene + 7) % 8
+        m.selectScene((m.selectedScene + 7) % 8)
     }
     l.push(TRect((514f).toInt(), (header + 16f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
     l.push(TRect(502 + 54, header + 10, 24, 24), "${'A' + m.selectedScene}",
         Look.Panel(p.warning, 5f))
     l.text(TRect(502 + 54, header + 10, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
     l.control(TRect(594, header, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
-        m.selectedScene = (m.selectedScene + 1) % 8
+        m.selectScene((m.selectedScene + 1) % 8)
     }
     l.push(TRect((602f).toInt(), (header + 16f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
 
@@ -275,18 +276,17 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
     // parameter card
     val cardTop = header + 52
     val card = TRect(8, cardTop, 784, T_HEIGHT - 8 - cardTop)
-    val keys = def.paramKeys
-    val ranges = def.params
-    if (keys.isEmpty() || ranges.isEmpty()) {
+    val specs = def.params
+    if (specs.isEmpty()) {
         l.push(card, "", Look.Panel(CARD_GREY, 8f))
         l.text(card, "No editable parameters", BODY, p.faint, Align.Center)
         return
     }
-    val rows = ((keys.size + 4) / 5).coerceIn(1, 2)
+    val rows = ((specs.size + 4) / 5).coerceIn(1, 2)
     val cardH = rows * 109 - 2
     l.push(TRect(card.x, card.y, card.w, cardH), "", Look.Panel(CARD_GREY, 8f))
     // dividers
-    val n = minOf(keys.size, 10)
+    val n = minOf(specs.size, 10)
     for (i in 0 until n) {
         val colIdx = i % 5
         val rowIdx = i / 5
@@ -298,45 +298,41 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
         val colIdx = i % 5
         val rowIdx = i / 5
         val cell = TRect(card.x + colIdx * 157, card.y + rowIdx * 109, 156, 107)
-        val key = keys[i]
-        val range = ranges.getOrNull(i) ?: continue
-        val pos = m.paramPos(lane, col, key)
-        val value = m.paramValue(lane, col, key)
+        val spec = specs[i]
+        val pos = m.paramPos(lane, col, spec)
+        val value = m.paramValue(lane, col, spec)
         val focused = m.focusedKnob == i
-        l.control(cell, "Param $key", Look.Knob(
-            label = paramLabel(key),
-            value = formatParam(key, value),
-            unit = paramUnit(key),
+        l.control(cell, "Param ${spec.key}", Look.Knob(
+            label = spec.label.uppercase(),
+            value = formatSpec(spec, value),
+            unit = spec.unit,
             color = hue,
             pos = pos,
-            centered = range[0] < 0f,
+            centered = spec.min < 0f,
             focused = focused,
             disabled = false,
             sceneMark = false,
         ),
             onTap = { m.focusedKnob = if (focused) -1 else i },
             onDrag = { dx, dy ->
-                val start = pos
-                val newPos = (start + (dx - dy) / 160f).coerceIn(0f, 1f)
-                m.adjustParam(lane, col, key, newPos)
+                val newPos = (pos + (dx - dy) / 160f).coerceIn(0f, 1f)
+                m.adjustParam(lane, col, spec, newPos)
             },
             dragLock = true,
-            tag = ParamRef(lane, col, key, range[0], range[1], value))
+            tag = ParamRef(lane, col, spec, value))
         // numeric entry on the value text
         l.control(TRect(cell.x + 4, cell.y + 58, 81, 36), "Value", Look.Bar(Color.Transparent, 0f)) {
-            m.numeric = TNumeric(paramLabel(key), range[0], range[1],
-                if (paramUnit(key) == "Hz" || key == "release" || key == "time") 0 else 1,
-                paramUnit(key), value) { v ->
+            val decimals = if (spec.unit == "Hz" || spec.unit == "ms") 0 else 1
+            m.numeric = TNumeric(spec.label.uppercase(), spec.min, spec.max, decimals, spec.unit, value) { v ->
                 m.numeric = null
-                val (mn, mx) = range[0] to range[1]
-                m.rig.setParam(lane, col, key, v.coerceIn(mn, mx))
+                m.rig.setParam(lane, col, spec.key, v.coerceIn(spec.min, spec.max))
                 m.dirty = true
             }
         }
     }
 }
 
-data class ParamRef(val lane: Int, val col: Int, val key: String, val min: Float, val max: Float, val start: Float)
+data class ParamRef(val lane: Int, val col: Int, val spec: com.scriptura.metropulse.rig.ParamSpec, val start: Float)
 
 private fun drawBypassedGlyph(l: TetradLayout, x: Int, y: Int, hue: Color, p: TetradPalette) {
     l.push(TRect(x + 3, y + 3, 18, 18), "", Look.Panel(hue, 4f))
@@ -361,14 +357,7 @@ private fun buildSceneMenu(m: TetradModel, l: TetradLayout, p: TetradPalette) {
             if (m.sceneMenuCopy) {
                 m.sceneMenuOpen = false
                 m.sceneMenuCopy = false
-                val from = m.selectedScene
-                val src = m.scenes[from]
-                val s = m.scenes.toMutableList()
-                s[i] = TScene(src.name, src.swatch)
-                m.scenes = s
-                m.selectScene(i)
-                m.saveUiPrefs()
-                m.showToast("Scene ${'A' + from} copied into ${'A' + i}")
+                m.copySceneTo(m.selectedScene, i)
             } else {
                 m.sceneMenuOpen = false
                 m.selectScene(i)
@@ -394,7 +383,7 @@ fun buildPicker(m: TetradModel, l: TetradLayout) {
     // rebuild grid behind (simplified: darken + drawer); content behind stays from grid build order
     if (m.pickerCategory == null) {
         // step 1: categories (scrollable)
-        val categories = RigCategory.entries
+        val categories = RigCategoryGroup.PICKER_ORDER
         val contentH = categories.size * CATEGORY_ROW + CATEGORY_ROW + 12
         l.scrollers.add(TScroller(drawer) { dy ->
             m.pickerCatScroll = (m.pickerCatScroll + dy).coerceIn(0f, (contentH - T_HEIGHT).toFloat().coerceAtLeast(0f))
@@ -404,7 +393,7 @@ fun buildPicker(m: TetradModel, l: TetradLayout) {
         for (cat in categories) {
             val row = TRect(drawer.x, y, drawer.w, CATEGORY_ROW)
             if (row.intersect(clip) != null) {
-                val hue = blockHue(-1, cat)
+                val hue = Color(cat.colorHex)
                 l.control(row, cat.name, Look.Bar(Color.Transparent, 0f)) { m.pickerCategory = cat }
                 l.push(TRect(row.x + 18, row.y + 7, 64, 64), "", Look.Panel(hue, 10f))
                 l.push(TRect(row.x + 20, row.y + 9, 60, 60), "", Look.Panel(hue.mix(p.canvas, 60), 8f))
@@ -420,7 +409,7 @@ fun buildPicker(m: TetradModel, l: TetradLayout) {
                 m.keyboard = TKeyboard("Search Models", "", 40) { q ->
                     m.keyboard = null
                     m.pickerQuery = q
-                    m.pickerCategory = RigCategory.DYNAMICS // pseudo-category drives the search list
+                    m.pickerCategory = RigCategoryGroup.DYNAMICS_EQ // pseudo-category drives the search list
                     m.searchMode = true
                 }
             }
@@ -431,15 +420,14 @@ fun buildPicker(m: TetradModel, l: TetradLayout) {
     } else {
         // step 2: rail + models
         l.push(TRect(0, 0, RAIL_W, T_HEIGHT), "", Look.Bar(p.surface, 0f))
-        val categories = RigCategory.entries
+        val categories = RigCategoryGroup.PICKER_ORDER
         var ry = 6
         for (cat in categories) {
             val rowH = 78
             val row = TRect(0, ry, RAIL_W, rowH)
             val active = cat == m.pickerCategory && !m.searchMode
             if (active) l.push(row, "", Look.Bar(p.canvas.mix(p.panel, 55), 0f))
-            val hue = blockHue(-1, cat)
-            l.push(TRect(row.x + 18, row.y + 7, 64, 64), "", Look.Panel(hue, 10f))
+            l.push(TRect(row.x + 18, row.y + 7, 64, 64), "", Look.Panel(Color(cat.colorHex), 10f))
             l.push(TRect(row.x + 18, row.y + 7, 64, 64), "", Look.Glyph(blockIconForCategory(cat), 40, p.text))
             l.control(row, cat.name, Look.Bar(Color.Transparent, 0f)) {
                 m.pickerCategory = cat
@@ -473,10 +461,10 @@ fun buildPicker(m: TetradModel, l: TetradLayout) {
         for (def in models) {
             val row = TRect(list.x, y, list.w, MODEL_ROW)
             if (row.intersect(list) != null) {
-                val hue = blockHue(def.id, def.category)
-                l.control(row, def.name, Look.Bar(Color.Transparent, 0f)) { m.pickModule(def.id) }
+                val hue = blockHue(def)
+                l.control(row, def.name, Look.Bar(Color.Transparent, 0f)) { m.pickModule(def.moduleId) }
                 l.push(TRect(row.x + 12, row.cy.toInt() - 16, 32, 32), "", Look.Panel(hue, 6f))
-                l.push(TRect(row.x + 12, row.cy.toInt() - 16, 32, 32), "", Look.Glyph(blockIcon(def.id, def.category), 24, p.text))
+                l.push(TRect(row.x + 12, row.cy.toInt() - 16, 32, 32), "", Look.Glyph(blockIcon(def), 24, p.text))
                 l.text(TRect(row.x + 56, row.y, list.w - 64, MODEL_ROW), def.name, BODY, p.text, Align.Left)
             }
             y += MODEL_ROW
@@ -486,30 +474,6 @@ fun buildPicker(m: TetradModel, l: TetradLayout) {
     l.control(TRect(0, 0, T_WIDTH, T_HEIGHT), "Dismiss", Look.Bar(Color.Transparent, 0f)) {
         m.closePicker()
     }
-}
-
-fun categoryName(c: RigCategory): String = when (c) {
-    RigCategory.DYNAMICS -> "Dynamics"
-    RigCategory.OVERDRIVE -> "Drive"
-    RigCategory.AMP -> "Amps"
-    RigCategory.CAB_EQ -> "Cabs & EQ"
-    RigCategory.MODULATION -> "Modulation"
-    RigCategory.DELAY -> "Delay"
-    RigCategory.PITCH -> "Pitch"
-    RigCategory.REVERB -> "Reverb"
-    RigCategory.UTILITY -> "Utility"
-}
-
-fun blockIconForCategory(c: RigCategory): TIcon = when (c) {
-    RigCategory.DYNAMICS -> TIcon.Dyn
-    RigCategory.OVERDRIVE -> TIcon.Drive
-    RigCategory.AMP -> TIcon.Amp
-    RigCategory.CAB_EQ -> TIcon.Cab
-    RigCategory.MODULATION -> TIcon.Mod
-    RigCategory.DELAY -> TIcon.Wave
-    RigCategory.PITCH -> TIcon.PitchShift
-    RigCategory.REVERB -> TIcon.Verb
-    RigCategory.UTILITY -> TIcon.Pedal
 }
 
 /* ── Gig View ──────────────────────────────────────────────────────── */
@@ -532,9 +496,14 @@ fun buildGig(m: TetradModel, l: TetradLayout) {
     // slot letter colour overlay is inside the text (same-to-same simplified to white)
 
     // mode button
-    val modeLabel = when (m.gigMode) { 0 -> "PRESET"; 1 -> "SCENE"; else -> "STOMP" }
+    val modeLabel = when (m.preset.stageMode) {
+        RigStageMode.PRESET -> "PRESET"
+        RigStageMode.SCENE -> "SCENE"
+        RigStageMode.STOMP -> "STOMP"
+        RigStageMode.HYBRID -> "HYB"
+    }
     l.control(TRect(568, 8, 66, 44), "Mode", Look.Bar(p.panel, 8f)) {
-        m.gigMode = (m.gigMode + 1) % 3
+        m.cycleStageMode()
     }
     l.text(TRect(568, 8, 66, 44), modeLabel, SMALL_BOLD, p.text, Align.Center)
 
@@ -564,9 +533,9 @@ fun buildGig(m: TetradModel, l: TetradLayout) {
         val tx = 8 + (i % 4) * 198
         val ty = 76 + (i / 4) * 202
         val tile = TRect(tx, ty, TILE_W, TILE_H)
-        when (m.gigMode) {
-            1 -> buildStompTile(m, l, p, tile, i, stomps)
-            2 -> buildPresetTile(m, l, p, tile, i)
+        when (m.preset.stageMode) {
+            RigStageMode.STOMP, RigStageMode.HYBRID -> buildStompTile(m, l, p, tile, i, stomps)
+            RigStageMode.PRESET -> buildPresetTile(m, l, p, tile, i)
             else -> buildSceneTile(m, l, p, tile, i)
         }
     }
@@ -575,7 +544,7 @@ fun buildGig(m: TetradModel, l: TetradLayout) {
 
 private fun buildSceneTile(m: TetradModel, l: TetradLayout, p: TetradPalette, tile: TRect, i: Int) {
     val scene = m.scenes[i]
-    val hue = SWATCHES[scene.swatch % SWATCHES.size]
+    val hue = SWATCHES[m.swatchIdx[i] % SWATCHES.size]
     val active = i == m.selectedScene
     l.push(tile, "", Look.Bar(if (active) hue else hue.mix(p.canvas, 214), 0f))
     // tool icons
@@ -585,7 +554,13 @@ private fun buildSceneTile(m: TetradModel, l: TetradLayout, p: TetradPalette, ti
     }
     l.push(TRect((tile.x + 8f + 12f).toInt(), (tile.y + 4f + 14f).toInt(), 24, 24), "", Look.Glyph(TIcon.Edit, 24, marks))
     l.control(TRect(tile.x + 72, tile.y + 4, 48, 44), "Swap", Look.Bar(Color.Transparent, 0f)) {
-        val from = m.selectedScene; m.selectedScene = i
+        val from = m.selectedScene
+        val scenes = m.scenes.toMutableList()
+        val tmp = scenes[from]
+        scenes[from] = scenes[i]
+        scenes[i] = tmp
+        m.rig.loadPreset(m.preset.copy(scenes = scenes))
+        m.rig.recallScene(from)
         m.showToast("Scene ${'A' + from} swapped with ${'A' + i}")
     }
     l.push(TRect((tile.x + 72f + 12f).toInt(), (tile.y + 4f + 14f).toInt(), 24, 24), "", Look.Glyph(TIcon.Swap, 24, marks))
@@ -616,7 +591,7 @@ private fun buildStompTile(m: TetradModel, l: TetradLayout, p: TetradPalette, ti
     val (lane, col) = stomps[i]
     val slot = m.slotAt(lane, col) ?: return
     val def = RigCatalog.byId(slot.moduleId) ?: return
-    val hue = blockHue(def.id, def.category)
+    val hue = blockHue(def)
     val engaged = !slot.bypassed
     l.push(tile, "", Look.Bar(if (engaged) hue else hue.mix(p.surface, 228), 0f))
     // icon box
@@ -626,7 +601,7 @@ private fun buildStompTile(m: TetradModel, l: TetradLayout, p: TetradPalette, ti
         l.push(box.inset(3, 3), "", Look.Panel(hue, 11f))
         l.push(box.inset(5, 5), "", Look.Panel(p.canvas, 9f))
     }
-    l.push(TRect((box.cx - 16f).toInt(), (box.cy - 16f).toInt(), 32, 32), "", Look.Glyph(blockIcon(def.id, def.category), 32, p.text))
+    l.push(TRect((box.cx - 16f).toInt(), (box.cy - 16f).toInt(), 32, 32), "", Look.Glyph(blockIcon(def), 32, p.text))
     // edit
     l.control(TRect(tile.x + 92, tile.y + 6, 48, 44), "Edit", Look.Bar(Color.Transparent, 0f)) {
         m.selectSlot(lane, col)

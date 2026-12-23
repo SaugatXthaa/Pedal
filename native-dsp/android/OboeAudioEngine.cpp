@@ -171,6 +171,11 @@ Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetBypass(JNIEnv*, jobject,
     rig_set_bypass((void*)h, lane, slot, b ? 1 : 0);
 }
 
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetPhase(JNIEnv*, jobject, jlong h, jint lane, jint slot, jboolean ph) {
+    rig_set_phase((void*)h, lane, slot, ph ? 1 : 0);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLoadNam(JNIEnv* env, jobject, jlong h, jstring path, jint lane, jint slot) {
     const char* p = env->GetStringUTFChars(path, nullptr);
@@ -243,5 +248,29 @@ JNIEXPORT void JNICALL
 Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetAir(JNIEnv*, jobject, jlong h, jfloat pct) { rig_set_room_air((void*)h, pct); }
 JNIEXPORT void JNICALL
 Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetLoopLevel(JNIEnv*, jobject, jlong h, jfloat v) { rig_set_loop_level((void*)h, v); }
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetCrossover(JNIEnv*, jobject, jlong h, jfloat hz) { rig_set_crossover((void*)h, hz); }
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetDrum(JNIEnv*, jobject, jlong h, jint style, jfloat bpm, jfloat level) { rig_set_drum((void*)h, style, bpm, level); }
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetOutputEq(JNIEnv* env, jobject, jlong h, jfloatArray gains10) {
+    jfloat g[10];
+    if (gains10 != nullptr) { env->GetFloatArrayRegion(gains10, 0, 10, g); rig_set_output_eq((void*)h, g); }
+}
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetExpMap(JNIEnv*, jobject, jlong h, jint pedal, jint cc,
+        jint lane, jint slot, jint paramIdx, jfloat lo, jfloat hi) {
+    rig_set_exp_map((void*)h, pedal, cc, lane, slot, paramIdx, lo, hi);
+}
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperSetPlayback(JNIEnv*, jobject, jlong h, jint rev, jint half) { rig_looper_set_playback((void*)h, rev, half); }
+
+JNIEXPORT jboolean JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperUndo(JNIEnv*, jobject, jlong h, jint redo) { return rig_looper_undo((void*)h, redo) != 0; }
 
 } /* extern "C" */

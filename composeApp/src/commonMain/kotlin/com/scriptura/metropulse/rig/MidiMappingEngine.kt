@@ -26,10 +26,10 @@ class MidiMappingEngine(private val rig: LiveRigManager) {
     private val _lastLearned = MutableStateFlow<Pair<Int, Target>?>(null)
     val lastLearned: StateFlow<Pair<Int, Target>?> = _lastLearned
 
+    fun removeBinding(key: Int) { _bindings.value = _bindings.value - key }
+
     fun toggleLearn() { _learnArmed.value = !_learnArmed.value; if (!_learnArmed.value) pendingTarget = null }
     fun cancelLearn() { _learnArmed.value = false; pendingTarget = null }
-
-    fun removeBinding(key: Int) { _bindings.value = _bindings.value - key }
 
     /** Called by the UI when a control is touched while learn is armed. */
     fun armTarget(target: Target) {
@@ -62,8 +62,8 @@ class MidiMappingEngine(private val rig: LiveRigManager) {
             is Target.Knob -> {
                 val slot = rig.preset.value.lanes[target.lane][target.slot] ?: return
                 val def = RigCatalog.byId(slot.moduleId) ?: return
-                val row = def.params.getOrNull(def.paramKeys.indexOf(target.param)) ?: return
-                val min = row[0]; val max = row[1]
+                val row = def.params.firstOrNull { it.key == target.param } ?: return
+                val min = row.min; val max = row.max
                 rig.setParam(target.lane, target.slot, target.param, min + (max - min) * (value / 127f))
             }
             is Target.Action -> when (target.name) {
@@ -101,8 +101,8 @@ class MidiMappingEngine(private val rig: LiveRigManager) {
                 "action" -> Target.Action(b.action)
                 else -> return@mapNotNull null
             }
-            val key = cc.toIntOrNull() ?: return@mapNotNull null
-            key to t
+            val cci = cc.toIntOrNull() ?: return@mapNotNull null
+            cci to t
         }.toMap()
     }
 }

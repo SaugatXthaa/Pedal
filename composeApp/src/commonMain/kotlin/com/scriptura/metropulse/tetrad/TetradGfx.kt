@@ -230,7 +230,7 @@ private fun DrawScope.render(item: TItem, p: TetradPalette, t: TetradTexter, pre
             val rx = b.w / 2f; val ry = b.h / 2f
             val path = Path()
             for (i in 0 until 6) {
-                val a = Math.toRadians((i * 60 + 30).toDouble())
+                val a = (i * 60.0 + 30.0) * kotlin.math.PI / 180.0
                 val px = cx + rx * cos(a).toFloat(); val py = cy + ry * sin(a).toFloat()
                 if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
@@ -488,7 +488,7 @@ private fun DrawScope.drawKnob(b: TRect, look: Look.Knob, p: TetradPalette, t: T
         style = Stroke(4f, cap = StrokeCap.Butt))
     drawCircle(if (look.disabled) p.rowSelected.mix(p.canvas, 64) else p.canvas, 24.5f, Offset(dialCx, dialCy))
     drawCircle(p.rowSelected, 21.5f, Offset(dialCx, dialCy))
-    val ang = Math.toRadians((135.0 + 270.0 * look.pos))
+    val ang = (135.0 + 270.0 * look.pos) * kotlin.math.PI / 180.0
     drawLine(p.text,
         Offset(dialCx + 10f * cos(ang).toFloat(), dialCy + 10f * sin(ang).toFloat()),
         Offset(dialCx + 24f * cos(ang).toFloat(), dialCy + 24f * sin(ang).toFloat()),

@@ -5,7 +5,7 @@ package com.scriptura.metropulse.tetrad
 
 import androidx.compose.ui.graphics.Color
 import com.scriptura.metropulse.rig.RigCatalog
-import com.scriptura.metropulse.rig.RigCategory
+import com.scriptura.metropulse.rig.RigCategoryGroup
 import com.scriptura.metropulse.rig.rigPresetsDir
 import kotlin.math.abs
 import kotlin.math.log2
@@ -45,7 +45,7 @@ fun buildTuner(m: TetradModel, l: TetradLayout) {
             Look.Dot(if (inTune) TUNER_IN else p.danger, 30f))
     }
     // cents + chevrons
-    l.text(TRect(250, 66, 300, 50), if (note == null) "" else String.format("%+.1f", cents),
+    l.text(TRect(250, 66, 300, 50), if (note == null) "" else signedString(cents, 1),
         TetradFont(40, androidx.compose.ui.text.font.FontWeight.Normal), if (inTune) p.accent else p.text, Align.Center)
     val chevColor = if (note == null) p.muted else if (inTune) p.accent else (if (cents > 0) p.danger else p.muted)
     l.text(TRect(195, 62, 30, 50), ">", TetradFont(40, androidx.compose.ui.text.font.FontWeight.Normal), chevColor, Align.Center)
@@ -57,7 +57,7 @@ fun buildTuner(m: TetradModel, l: TetradLayout) {
     l.text(TRect(250, 255, 300, 90), note?.first?.split("/")?.first() ?: "-",
         TetradFont(70, androidx.compose.ui.text.font.FontWeight.Normal),
         if (note == null) p.faint else p.text, Align.Center)
-    l.text(TRect(250, 345, 300, 26), if (note != null && m.pitchHz > 0) String.format("%.1f Hz", m.pitchHz) else "",
+    l.text(TRect(250, 345, 300, 26), if (note != null && m.pitchHz > 0) decString(m.pitchHz, 1) + " Hz" else "",
         BODY, p.muted, Align.Center)
 
     // settings panel
@@ -69,7 +69,7 @@ fun buildTuner(m: TetradModel, l: TetradLayout) {
     l.push(TRect(panel.x + 4 * 157 - 1, panel.y + 15, 1, 78), "", Look.Bar(p.divider, 0f))
     // FREQ knob
     val freqCell = TRect(panel.x, panel.y, 157, 107)
-    l.control(freqCell, "FREQ", Look.Knob("FREQ", String.format("%.1f", m.tunerRef), "Hz",
+    l.control(freqCell, "FREQ", Look.Knob("FREQ", decString(m.tunerRef, 1), "Hz",
         p.accent, (m.tunerRef - 430f) / 20f, true, false, false, false),
         onDrag = { dx, dy -> m.changeTunerRef(m.tunerRef + (dx - dy) * 0.05f) }, dragLock = true)
     // INPUT dropdown (informational: shows active audio input)
@@ -128,13 +128,13 @@ fun buildLooper(m: TetradModel, l: TetradLayout) {
     // scene stepper
     l.push(TRect(544, 8, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
     l.control(TRect(548, 8, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
-        m.selectedScene = (m.selectedScene + 7) % 8
+        m.selectScene((m.selectedScene + 7) % 8)
     }
     l.push(TRect((556f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
     l.push(TRect(598, 18, 24, 24), "", Look.Panel(p.warning, 5f))
     l.text(TRect(598, 18, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
     l.control(TRect(636, 8, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
-        m.selectedScene = (m.selectedScene + 1) % 8
+        m.selectScene((m.selectedScene + 1) % 8)
     }
     l.push(TRect((644f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
     l.push(TRect(684, 14, 1, 32), "", Look.Bar(p.muted, 0f))
@@ -163,11 +163,11 @@ fun buildLooper(m: TetradModel, l: TetradLayout) {
         l.text(TRect(16, 62, 500, 26), stateLine, BODY, stateColor)
     }
     val available = m.loopSeconds.value
-    l.text(TRect(560, 62, 216, 26), String.format("AVAILABLE %d:%02d", (available / 60).toInt(), (available % 60).toInt()),
+    l.text(TRect(560, 62, 216, 26), "AVAILABLE " + mmss(available),
         BODY, p.muted, Align.Right)
     l.text(TRect(16, 101, 500, 26), "USE ^ TO CLOSE THE LOOPER VIEW", BODY, p.muted)
     val head = m.loopHead
-    l.text(TRect(560, 192, 216, 28), String.format("LOOP %d:%02d", (head / 60).toInt(), (head % 60).toInt()),
+    l.text(TRect(560, 192, 216, 28), "LOOP " + mmss(head),
         MEDIUM_BOLD, stateColor, Align.Right)
     if (available > 0.5 && transport != LiveRigTransport.STOPPED) {
         l.control(TRect(24, 232, 752, 14), "Loop", Look.Progress((head / available).toFloat().coerceIn(0f, 1f), p.warning)) {}
@@ -181,8 +181,10 @@ fun buildLooper(m: TetradModel, l: TetradLayout) {
         val ty = 276 + (i / 4) * 102
         val tile = TRect(tx, ty, 190, 94)
         val active = when (i) {
+            2 -> m.loopHalf
             4 -> transport == LiveRigTransport.OVERDUB
             5 -> transport == LiveRigTransport.PLAY || transport == LiveRigTransport.OVERDUB
+            6 -> m.loopReverse
             else -> false
         }
         val hue = if (i == 0 || i == 3) p.danger else p.text
@@ -215,13 +217,13 @@ fun buildTempo(m: TetradModel, l: TetradLayout) {
     // scene stepper
     l.push(TRect(544, 8, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
     l.control(TRect(548, 8, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
-        m.selectedScene = (m.selectedScene + 7) % 8
+        m.selectScene((m.selectedScene + 7) % 8)
     }
     l.push(TRect((556f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
     l.push(TRect(598, 18, 24, 24), "", Look.Panel(p.warning, 5f))
     l.text(TRect(598, 18, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
     l.control(TRect(636, 8, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
-        m.selectedScene = (m.selectedScene + 1) % 8
+        m.selectScene((m.selectedScene + 1) % 8)
     }
     l.push(TRect((644f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
     l.push(TRect(684, 14, 1, 32), "", Look.Bar(p.muted, 0f))
@@ -340,6 +342,7 @@ fun buildPresets(m: TetradModel, l: TetradLayout) {
     rows.add(Triple("Downloads", TIcon.Download) { m.showToast("Offline build — downloads arrive with cloud") })
     rows.add(Triple("Cloud Presets", TIcon.Cloud) { m.showToast("Offline build — sign in on the unit for cloud") })
     rows.add(Triple("My Presets", TIcon.Folder) { null })
+    rows.add(Triple("Factory", TIcon.Star) { null })
     sidebarRows(m, l, p, sidebar, rows, y)
 
     // bank grid (page numbers)
@@ -431,7 +434,7 @@ private fun buildRowMenu(m: TetradModel, l: TetradLayout, p: TetradPalette) {
                 m.reloadPresets()
             }
         }
-        row("Delete Preset", enabled = entry.id != m.preset.id) {
+        row("Delete Preset", enabled = entry.id != m.preset.id && !entry.factory) {
             m.dialog = TDialog("Delete Preset", "Delete “${entry.title}”? This cannot be undone.", "DELETE", true) {
                 m.deletePreset(entry.id)
             }
@@ -681,7 +684,7 @@ fun buildIo(m: TetradModel, l: TetradLayout) {
     l.text(TRect(meterCell.x + 10, meterCell.y + 6, 137, 28), "IN 1/L", BODY, p.text)
     val dbL = m.peakL
     l.text(TRect(meterCell.x + 10, meterCell.y + 40, 137, 26),
-        if (dbL > -60f) String.format("%.1f", dbL) else "-60.0", BODY, p.text)
+        if (dbL > -60f) decString(dbL, 1) else "-60.0", BODY, p.text)
     l.text(TRect(meterCell.x + 10, meterCell.y + 40, 137, 26), "dB", CAPTION, p.muted, Align.Right)
     l.control(TRect(meterCell.x + 8, meterCell.bottom - 28, 141, 16), "Meter",
         Look.Meter(((dbL + 60f) / 60f).coerceIn(0f, 1f), true)) {}
@@ -690,7 +693,7 @@ fun buildIo(m: TetradModel, l: TetradLayout) {
     l.text(TRect(meterCell2.x + 10, meterCell2.y + 6, 137, 28), "OUT 1/L", BODY, p.text)
     val dbR = m.peakR
     l.text(TRect(meterCell2.x + 10, meterCell2.y + 40, 137, 26),
-        if (dbR > -60f) String.format("%.1f", dbR) else "-60.0", BODY, p.text)
+        if (dbR > -60f) decString(dbR, 1) else "-60.0", BODY, p.text)
     l.control(TRect(meterCell2.x + 8, meterCell2.bottom - 28, 141, 16), "Meter2",
         Look.Meter(((dbR + 60f) / 60f).coerceIn(0f, 1f), true)) {}
 
@@ -779,7 +782,7 @@ fun buildMappings(m: TetradModel, l: TetradLayout) {
         if (y > list.bottom - 64) break
         val row = TRect(list.x, y, list.w, 64)
         val label = when (target) {
-            is com.scriptura.metropulse.rig.MidiMappingEngine.Target.Knob -> "Knob — ${paramLabel(target.param)} (lane ${target.lane + 1}, slot ${target.slot + 1})"
+            is com.scriptura.metropulse.rig.MidiMappingEngine.Target.Knob -> "Knob — ${target.param.uppercase()} (lane ${target.lane + 1}, slot ${target.slot + 1})"
             is com.scriptura.metropulse.rig.MidiMappingEngine.Target.Action -> "Action — ${target.name}"
         }
         val keyLabel = if (key >= 128) "Note ${key - 128}" else "CC $key"

@@ -53,13 +53,12 @@ fun buildMainMenu(m: TetradModel, l: TetradLayout) {
         m.sceneMenuOpen = true
     }
     row("Swap Scene ${'A' + m.selectedScene}", TIcon.Swap) {
-        m.selectedScene = (m.selectedScene + 4) % 8
-        m.showToast("Swapped to Scene ${'A' + m.selectedScene}")
+        m.selectScene((m.selectedScene + 4) % 8)
     }
     row("Mappings and MIDI Out", TIcon.Midi) { m.navigate(TScreen.MAPPINGS) }
     row("Add to favorites", TIcon.Star) { m.showToast("Added to favorites") }
     header("STAGE")
-    row("Delete Preset", TIcon.TrashCross, enabled = m.presets.any { it.id == m.preset.id }) {
+    row("Delete Preset", TIcon.TrashCross, enabled = m.presets.any { it.id == m.preset.id && !it.factory }) {
         val entry = m.presets.firstOrNull { it.id == m.preset.id } ?: return@row
         m.dialog = TDialog("Delete Preset", "Delete “${entry.title}”? This cannot be undone.", "DELETE", true) {
             m.deletePreset(entry.id)
@@ -69,7 +68,7 @@ fun buildMainMenu(m: TetradModel, l: TetradLayout) {
         m.showToast("Captures run on the unit — load .nam models from the Amps category")
     }
     row("Modes Configuration", TIcon.Footswitch) {
-        m.showToast("Modes: PRESET · SCENE · STOMP — cycle them from the header")
+        m.showToast("Modes: PRESET · SCENE · STOMP · HYBRID — cycle them from the header")
     }
     row("Tempo", TIcon.Metronome) { m.navigate(TScreen.TEMPO) }
     row("Settings", TIcon.Gear) { m.navigate(TScreen.SETTINGS) }
@@ -236,11 +235,11 @@ fun buildSceneDraft(m: TetradModel, l: TetradLayout) {
     // 8 scene buttons
     for (i in 0 until 8) {
         val rect = TRect(panel.x + 20 + (i % 4) * 152, panel.y + 52 + (i / 4) * 52, 140, 44)
-        val hue = SWATCHES[m.scenes[i].swatch % SWATCHES.size]
+        val hue = SWATCHES[m.swatchIdx[i] % SWATCHES.size]
         l.control(rect, m.scenes[i].name, Look.Bar(if (i == m.draftSceneIdx) hue else hue.mix(p.canvas, 150), 8f)) {
             m.draftSceneIdx = i
             m.draftSceneName = m.scenes[i].name
-            m.draftSceneSwatch = m.scenes[i].swatch
+            m.draftSceneSwatch = m.swatchIdx[i]
         }
         l.text(rect, m.scenes[i].name, BODY_BOLD, if (i == m.draftSceneIdx) p.onAccent else p.text, Align.Center)
     }
