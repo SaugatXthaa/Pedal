@@ -24,13 +24,18 @@ actual fun rigAssetsDir(): String =
         .firstOrNull() as? String)?.plus("/rig-assets") ?: "rig-assets"
 
 actual fun rigWriteText(path: String, content: String): Boolean = runCatching {
-    /* SDK 26 dropped NSString dataUsingEncoding from the bindings — encode
-     * from Kotlin bytes instead (UTF-8, exactly what the reader decodes). */
+    /* SDK 26 dropped NSString dataUsingEncoding AND NSData writeToFile from
+     * the bindings — write through POSIX stdio instead (stable across SDKs,
+     * UTF-8 bytes exactly as the reader decodes them). */
     val bytes = content.encodeToByteArray()
-    val data = bytes.usePinned { pinned ->
-        NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
-    }
-    data?.writeToFile(path, atomically = true) == true
+    bytes.usePinned { pinned ->
+        val fd = platform.posix.fopen(path, "wb") ?: return@usePinned false
+        val written = platform.posix.fwrite(
+            pinned.addressOf(0), 1uL, bytes.size.toULong(), fd,
+        )
+        platform.posix.fclose(fd)
+        written == bytes.size.toULong()
+    } ?: false
 }.isSuccess
 
 actual fun rigReadText(path: String): String? = runCatching {
