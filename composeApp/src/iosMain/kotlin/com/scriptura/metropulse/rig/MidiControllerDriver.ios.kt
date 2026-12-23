@@ -81,7 +81,7 @@ actual class MidiControllerDriver actual constructor() {
                         val firstPkt = MIDIPacketListInit(lst)
                         MIDIPacketListAdd(
                             lst, 512uL, firstPkt, 0uL,
-                            bytes.size.toULong(), bytes.refTo(0),
+                            bytes.size.toULong(), bytes.asUByteArray().refTo(0),
                         )
                         for (i in 0 until MIDIGetNumberOfSources().toInt()) {
                             MIDISend(outputPort, MIDIGetSource(i.toULong()), lst)

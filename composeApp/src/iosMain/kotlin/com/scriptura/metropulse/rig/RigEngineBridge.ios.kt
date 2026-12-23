@@ -4,10 +4,6 @@
    rig models, which share names like RigInstrument with the C enums). */
 package com.scriptura.metropulse.rig
 
-import com.scriptura.metropulse.rig.c.RigInstrument as CInstrument
-import com.scriptura.metropulse.rig.c.RigLoopFormat as CLoopFormat
-import com.scriptura.metropulse.rig.c.RigRoutingMode as CRoutingMode
-import com.scriptura.metropulse.rig.c.RigTransportState as CTransportState
 import com.scriptura.metropulse.rig.c.rig_assign_slot
 import com.scriptura.metropulse.rig.c.rig_clear_slot
 import com.scriptura.metropulse.rig.c.rig_create
@@ -79,10 +75,10 @@ actual class RigEngineBridge actual constructor() {
     actual fun setInstrument(instrument: RigInstrument) {
         handle?.let {
             rig_set_instrument(it, when (instrument) {
-                RigInstrument.GUITAR -> CInstrument.GUITAR
-                RigInstrument.BASS -> CInstrument.BASS
-                RigInstrument.UKULELE -> CInstrument.UKULELE
-                RigInstrument.PIANO_KEYS -> CInstrument.PIANO_KEYS
+                RigInstrument.GUITAR -> 0u
+                RigInstrument.BASS -> 1u
+                RigInstrument.UKULELE -> 2u
+                RigInstrument.PIANO_KEYS -> 3u
             })
         }
     }
@@ -90,8 +86,7 @@ actual class RigEngineBridge actual constructor() {
         handle?.let {
             rig_set_routing(
                 it,
-                if (mode == RigRoutingMode.SERIAL) CRoutingMode.SERIAL
-                else CRoutingMode.PARALLEL,
+                if (mode == RigRoutingMode.SERIAL) 0u else 1u,
                 bal12, bal34,
             )
         }
@@ -109,7 +104,7 @@ actual class RigEngineBridge actual constructor() {
         handle?.let { rig_looper_allocate(it, seconds) }
     }
     actual fun looperTransport(action: Int) {
-        handle?.let { rig_looper_transport(it, CTransportState.entries[action.coerceIn(0, 3)]) }
+        handle?.let { rig_looper_transport(it, action.toUInt()) }
     }
     actual fun loopHead(): Double = handle?.let { rig_looper_head_seconds(it) } ?: 0.0
     actual fun looperClear() { handle?.let { rig_looper_clear(it) } }
@@ -121,16 +116,14 @@ actual class RigEngineBridge actual constructor() {
         handle?.let {
             rig_looper_export(
                 it, path,
-                if (fmtId == 2) CLoopFormat.WAV24
-                else if (fmtId == 1) CLoopFormat.FLAC16
-                else CLoopFormat.FLAC24,
+                if (fmtId == 2) 2u else if (fmtId == 1) 1u else 0u,
                 flacLevel,
             )
         } ?: -1
     actual fun exportPoll(job: Int): Int =
         handle?.let { rig_export_poll(it, job) } ?: -1
     actual fun pushMidi(bytes: ByteArray) {
-        handle?.let { h -> bytes.usePinned { p -> rig_midi_in(h, p.addressOf(0), bytes.size) } }
+        handle?.let { h -> bytes.asUByteArray().usePinned { p -> rig_midi_in(h, p.addressOf(0), bytes.size) } }
     }
     /* ── workstation: crossover / drums / output EQ / EXP matrix / looper ── */
     actual fun setCrossover(hz: Float) {
