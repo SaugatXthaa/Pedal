@@ -2,6 +2,7 @@
 #ifndef RIG_COREAUDIO_ENGINE_H
 #define RIG_COREAUDIO_ENGINE_H
 #include "RigEngineCABI.h"
+#include <stdbool.h>  /* C-mode bool (C++ builds get it from the language) */
 
 #ifdef __cplusplus
 extern "C" {
