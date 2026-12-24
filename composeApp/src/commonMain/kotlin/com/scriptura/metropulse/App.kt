@@ -55,9 +55,15 @@ import com.scriptura.metropulse.core.BackStack
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.PlatformBackHandler
 import com.scriptura.metropulse.core.ScBackHandler
+import com.scriptura.metropulse.tetrad.TetradModel
+import com.scriptura.metropulse.tetrad.TetradRigStack
 import com.scriptura.metropulse.tetrad.TetradStage
-import com.scriptura.metropulse.tetrad.rememberTetradModel
-import com.scriptura.metropulse.tetrad.rememberTetradRigStack
+import com.scriptura.metropulse.rig.LiveRigManager
+import com.scriptura.metropulse.rig.MidiControllerDriver
+import com.scriptura.metropulse.rig.MidiMappingEngine
+import com.scriptura.metropulse.rig.PresetRepository
+import com.scriptura.metropulse.rig.RigEngineBridge
+import com.scriptura.metropulse.rig.UsbAudioDriver
 import com.scriptura.metropulse.core.ScBackHandler
 import com.scriptura.metropulse.core.ScL10n
 import kotlinx.coroutines.withTimeoutOrNull
@@ -125,11 +131,31 @@ fun App() {
     val tunerCapture by remember { lazy { AudioCapture() } }
     val tunerController = remember { TunerController(tunerCapture) }
     /* Tetrad stage (Quad Cortex stock look) — the rig engine stack is wired
-     * here once; audio hardware itself stays lazy until the stage opens. */
-    val tetradStack = rememberTetradRigStack()
-    val tetradModel = rememberTetradModel(tetradStack) { engine }
-    /* Tetrad stage (Quad Cortex stock look) — the rig engine stack is wired
-     * here once; audio hardware itself stays lazy until the stage opens. */
+     * here once, but LAZILY (v1.38.3 launch-lag fix): TetradModel's init
+     * reads preset files and starts the USB/MIDI drivers, and the old code
+     * paid that price in EVERY app launch during the first composition —
+     * even when the user only opened the Bible or Songs tab. The lazy
+     * delegates now construct the stack on the FIRST Guitar-tab open.
+     * Audio hardware itself stays lazy until the stage opens. */
+    val tetradStackLazy = remember {
+        lazy {
+            val engineBridge = RigEngineBridge()
+            val rig = LiveRigManager(engineBridge)
+            TetradRigStack(
+                engineBridge = engineBridge,
+                rig = rig,
+                repository = PresetRepository(rig),
+                midiEngine = MidiMappingEngine(rig),
+                usb = UsbAudioDriver(),
+                midiDriver = MidiControllerDriver(),
+            )
+        }
+    }
+    val tetradModelLazy = remember {
+        lazy { TetradModel(tetradStackLazy.value.rig, tetradStackLazy.value.engineBridge,
+            tetradStackLazy.value.repository, tetradStackLazy.value.midiEngine,
+            tetradStackLazy.value.usb, tetradStackLazy.value.midiDriver) { engine } }
+    }
     val settings = remember { SettingsStore() }
     val store = remember { ScripturaStore(settings) }
     val scope = rememberCoroutineScope()
@@ -223,7 +249,7 @@ fun App() {
      * selection → screen stack); when it is at the Grid the system back
      * leaves the stage for Home */
     ScBackHandler(enabled = tab == AppTab.GUITAR) {
-        if (!tetradModel.back()) tab = AppTab.DAILY
+        if (!(tetradStackLazy.isInitialized() && tetradModelLazy.value.back())) tab = AppTab.DAILY
     }
 
     /* LANDSCAPE-ONLY APP (v1.38.3, user request: "open in full landscape
@@ -408,7 +434,7 @@ fun App() {
                                         )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)
-                                    AppTab.GUITAR -> TetradStage(tetradModel, tetradStack)
+                                    AppTab.GUITAR -> TetradStage(tetradModelLazy.value, tetradStackLazy.value)
                                 }
                             }
                         }
