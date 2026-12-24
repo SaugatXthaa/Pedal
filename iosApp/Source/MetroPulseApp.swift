@@ -23,26 +23,66 @@ struct MetroPulseApp: App {
     }
 }
 
-/* Answers UIKit's orientation query on every rotation attempt. Since
- * v1.38.3 the app is LANDSCAPE-ONLY (user request: "open in full landscape
- * screen") — the mask is unconditional landscape and the Info.plist carries
- * no portrait entries, so the app opens straight into full landscape on
- * iPhone and iPad and never rotates to portrait. (The pedals-only gate of
- * v1.38.1/v1.38.2 is gone; the framework-free kt IPA enforces the same via
- * KotlinMain.kt's MetroAppDelegate.) */
+/* Answers UIKit's orientation query on every rotation attempt, and forces
+ * the actual rotation when the Kotlin side flips the gate (v1.39 — user:
+ * "Fix the landscape to portrait for all section. Only keep landscape for
+ * pedals"). The Kotlin `setLandscapeLock` writes the mp_landscape_lock
+ * default and posts mp_orientation_changed; this delegate then answers
+ * portrait or landscape accordingly and asks UIKit to re-evaluate, using
+ * requestGeometryUpdate on iOS 16+ (the supported, crash-safe API) and the
+ * legacy KVC/attemptRotationToDeviceOrientation fallback below that. The
+ * framework-free kt IPA enforces the same gate via KotlinMain.kt's
+ * MetroAppDelegate (it cannot force a rotation itself, so there the stage
+ * renders rotated — FullscreenLandscape in TetradStage.kt). */
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    private static let lockKey = "mp_landscape_lock"
+    private static let changeNotification = Notification.Name("mp_orientation_changed")
+    private var observer: NSObjectProtocol?
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // the Compose engine may already have flipped the gate between the
+        // process start and this delegate's launch — apply it once here
+        DispatchQueue.main.async { self.applyOrientation() }
+        observer = NotificationCenter.default.addObserver(
+            forName: AppDelegate.changeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.applyOrientation()
+        }
         return true
+    }
+
+    static func mask() -> UIInterfaceOrientationMask {
+        UserDefaults.standard.bool(forKey: lockKey)
+            ? [.landscapeLeft, .landscapeRight]
+            : [.portrait]
     }
 
     func application(
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        return [.landscapeLeft, .landscapeRight]
+        return AppDelegate.mask()
+    }
+
+    /// Re-evaluate the interface orientation after the gate changed.
+    private func applyOrientation() {
+        let mask = AppDelegate.mask()
+        if #available(iOS 16.0, *) {
+            let scenes = UIApplication.shared.connectedScenes
+            let windowScene = scenes
+                .compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }
+                ?? scenes.compactMap { $0 as? UIWindowScene }.first
+            windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
+            windowScene?.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        } else {
+            let orientation: UIDeviceOrientation = mask == .portrait ? .portrait : .landscapeRight
+            UIDevice.current.setValue(orientation.rawValue, forKey: "orientation")
+            UIViewController.attemptRotationToDeviceOrientation()
+        }
     }
 }
 

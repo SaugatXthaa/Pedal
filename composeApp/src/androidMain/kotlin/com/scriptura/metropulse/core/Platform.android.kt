@@ -46,12 +46,12 @@ actual fun exitApp() {
 
 actual val isIosDevice: Boolean = false
 
-/** Landscape lock — THE WHOLE APP runs landscape since v1.38.3 (user
- *  request: "open in full landscape screen"): the manifest pins MainActivity
- *  to sensorLandscape and this call keeps the runtime orientation consistent
- *  no matter which screen is up (the pedals-stage-only gate of v1.38.1
- *  dropped the launch lock and portrait was back — the regression this
- *  fixes). The parameter is kept for API compatibility and ignored. */
+/** Orientation gate (v1.39, user: "Fix the landscape to portrait for all
+ *  section. Only keep landscape for pedals"): enabled = the pedal stage is
+ *  up → SENSOR_LANDSCAPE (real rotation, follows both landscape sides);
+ *  disabled → SENSOR_PORTRAIT for every other section. The manifest keeps
+ *  "portrait" as the cold-start default and configChanges absorbs the flip
+ *  without an activity recreation, so Compose state survives the change. */
 actual fun setLandscapeLock(enabled: Boolean) {
     try {
         val ctx = AppContext.get()
@@ -59,9 +59,11 @@ actual fun setLandscapeLock(enabled: Boolean) {
             is android.app.Activity -> ctx
             else -> AppContext.activity()
         } ?: return
-        // SENSOR_LANDSCAPE follows the sensor across both landscape sides
-        activity.requestedOrientation =
+        activity.requestedOrientation = if (enabled) {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
     } catch (_: Exception) {
     }
 }

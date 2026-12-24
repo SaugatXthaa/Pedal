@@ -206,8 +206,26 @@ val LARGE_BOLD = TetradFont(20, FontWeight.Medium)
 val XLARGE_BOLD = TetradFont(32, FontWeight.Bold)
 val HUGE_BOLD = TetradFont(70, FontWeight.Medium)
 
-/** Stage size — the Quad Cortex display. */
-const val T_WIDTH = 800
-const val T_HEIGHT = 480
+/** Stage size — the Quad Cortex display is the design MINIMUM. The stage
+ *  always FILLS the window with NO letterbox black bars: TetradStage scales
+ *  the canvas by min(winW/800, winH/480) and then GROWS the virtual canvas
+ *  (T_WIDTH when the window is wider than 5:3, T_HEIGHT when it is taller)
+ *  to the exact window aspect, so the design grid stays intact and the
+ *  leftover space is painted canvas, not black letterbox. */
+var T_WIDTH = 800
+    private set
+var T_HEIGHT = 480
+    private set
+
+/** Grows the virtual stage to the window aspect (never below the design
+ *  minimum). Called by TetradStage before every layout rebuild. */
+fun setStageDims(widthPx: Int, heightPx: Int) {
+    T_WIDTH = widthPx.coerceAtLeast(800)
+    T_HEIGHT = heightPx.coerceAtLeast(480)
+}
+
+/** x of a control whose RIGHT edge sits [inset] virtual px from the right
+ *  edge — right-anchored layout survives the widened canvas. */
+fun RX(inset: Int): Int = T_WIDTH - inset
 const val TOP_BAR = 52
 const val HEADER = 96

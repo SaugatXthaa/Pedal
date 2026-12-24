@@ -9,13 +9,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -114,9 +118,19 @@ fun TetradStage(
         val d = density.density
         val stageWpx = maxWidth.value * d
         val stageHpx = maxHeight.value * d
-        val k = minOf(stageWpx / T_WIDTH, stageHpx / T_HEIGHT)
-        val offX = (stageWpx - T_WIDTH * k) / 2f
-        val offY = (stageHpx - T_HEIGHT * k) / 2f
+        /* FULL-BLEED stage (user: "remove these black spaces … open full mode
+         * without any gaps"): keep the 800×480 design grid and scale with
+         * min(winW/800, winH/480) — the FIT scale — but instead of centering
+         * a letterboxed stage, GROW the virtual canvas to the exact window
+         * aspect. The spare space is real stage area painted by the screen
+         * builders (canvas background), never black bars. */
+        val k = minOf(stageWpx / 800f, stageHpx / 480f)
+        setStageDims(
+            (stageWpx / k).toInt().coerceAtLeast(800),
+            (stageHpx / k).toInt().coerceAtLeast(480),
+        )
+        val offX = 0f
+        val offY = 0f
 
         /* immediate-mode layout rebuild (reads snapshot state → recompose) */
         val layout = buildTetradLayout(model)
@@ -189,9 +203,18 @@ fun TetradStage(
                     totalDx += delta.x
                     totalDy += delta.y
                     when (mode) {
+                        /* v1.39 scroll fix: the picker drawers (categories,
+                         * model list) register a scroller over rows that all
+                         * carry onTap — the old "hit.onTap == null" condition
+                         * meant a drag starting on a row NEVER scrolled, so a
+                         * 60-model list could not be scrolled at all. Now any
+                         * vertical-dominant drag on a scrollable area scrolls
+                         * (the tap is suppressed because dragging=true), while
+                         * horizontal drags still land as plain presses. */
                         0 -> if (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop) {
                             dragging = true
-                            mode = if (layout.scrollerAt(v0.x, v0.y) != null && hit?.onTap == null) 2 else 4
+                            val scrollable = layout.scrollerAt(v0.x, v0.y) != null
+                            mode = if (scrollable && abs(totalDy) >= abs(totalDx)) 2 else 4
                         }
                         1 -> {
                             if (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop) dragging = true
@@ -201,7 +224,10 @@ fun TetradStage(
                         }
                         2 -> {
                             val vd = virtualDelta(0f, delta.y)
-                            layout.scrollerAt(v0.x, v0.y)?.onScroll?.invoke(vd.y)
+                            // re-hit the scroller in the LATEST layout — the
+                            // gesture-start snapshot's closures are the same
+                            // but the viewport may have moved with content
+                            currentLayout.scrollerAt(v0.x, v0.y)?.onScroll?.invoke(vd.y)
                             change.consume()
                         }
                         3 -> {
@@ -249,6 +275,46 @@ fun TetradStage(
     }
 }
 
+/* Fullscreen landscape host for the pedal stage (user: "Fix the landscape to
+ * portrait for all section. Only keep landscape for pedals").
+ *
+ * On Android the activity flips to sensorLandscape while the Guitar tab is
+ * up, so the window itself is landscape and the content renders directly.
+ * On iOS there is NO Kotlin-bindable API to force a rotation (K/N 2.0.21
+ * binds neither requestGeometryUpdate nor the KVC orientation hack) — the
+ * kt IPA (framework-free, no Swift shell) can only ALLOW orientations. So
+ * when the window arrives portrait, the stage is RENDERED rotated 90° and
+ * sized with swapped dimensions: the pedals always appear as a full-bleed
+ * landscape UI with zero gaps, regardless of what the OS decided. Compose
+ * maps pointer positions through the layer transform, so taps/drags land
+ * on the right virtual coordinates in both branches. */
+@Composable
+fun FullscreenLandscape(content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mw = maxWidth
+        val mh = maxHeight
+        if (mw >= mh) {
+            content()
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .size(mh, mw)
+                        .graphicsLayer {
+                            rotationZ = 90f
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            // content height == window width: shift so the
+                            // rotated box spans exactly [0, w] × [0, h]
+                            translationX = size.height
+                        },
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
 /* full builder: screen + overlays in draw order */
 fun buildTetradLayout(m: TetradModel): TetradLayout {
     val l = TetradLayout()
@@ -275,11 +341,11 @@ fun buildTetradLayout(m: TetradModel): TetradLayout {
     if (m.numeric != null) buildNumeric(m, l)
     if (m.dialog != null) buildDialog(m, l)
     if (m.mainMenu) buildMainMenu(m, l)
-    // toast pill (screens/mod.rs): width = text + 48, centred at y 424
+    // toast pill (screens/mod.rs): width = text + 48, anchored near the bottom
     val toastText = m.toastActive(nowMs())
     if (toastText != null) {
-        val w = (estimateTextWidth(toastText, 16) + 48f).toInt().coerceAtMost(760)
-        l.push(TRect((T_WIDTH - w) / 2, 424, w, 36), toastText, Look.Toast)
+        val w = (estimateTextWidth(toastText, 16) + 48f).toInt().coerceAtMost((T_WIDTH - 40).coerceAtLeast(760))
+        l.push(TRect((T_WIDTH - w) / 2, T_HEIGHT - 56, w, 36), toastText, Look.Toast)
     }
     return l
 }

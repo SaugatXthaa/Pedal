@@ -55,9 +55,11 @@ import com.scriptura.metropulse.core.BackStack
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.PlatformBackHandler
 import com.scriptura.metropulse.core.ScBackHandler
+import com.scriptura.metropulse.core.setLandscapeLock
 import com.scriptura.metropulse.tetrad.TetradModel
 import com.scriptura.metropulse.tetrad.TetradRigStack
 import com.scriptura.metropulse.tetrad.TetradStage
+import com.scriptura.metropulse.tetrad.FullscreenLandscape
 import com.scriptura.metropulse.rig.LiveRigManager
 import com.scriptura.metropulse.rig.MidiControllerDriver
 import com.scriptura.metropulse.rig.MidiMappingEngine
@@ -252,11 +254,17 @@ fun App() {
         if (!(tetradStackLazy.isInitialized() && tetradModelLazy.value.back())) tab = AppTab.DAILY
     }
 
-    /* LANDSCAPE-ONLY APP (v1.38.3, user request: "open in full landscape
-     * screen"): orientation is pinned by the platforms themselves — Android
-     * manifest sensorLandscape, iOS Info.plist + both app delegates answer
-     * landscape unconditionally — so no runtime gating here (the v1.38.1
-     * pedals-only gate is gone). */
+    /* ORIENTATION (v1.39, user: "Fix the landscape to portrait for all
+     * section. Only keep landscape for pedals"): every section opens
+     * PORTRAIT; the pedal stage (Guitar tab) alone flips to sensor-landscape.
+     * Android executes a real rotation via requestedOrientation; iOS writes
+     * the mp_landscape_lock flag that both app delegates answer through
+     * supportedInterfaceOrientationsFor (+ a Swift-side geometry request on
+     * the standard IPA; the kt IPA additionally renders the stage rotated,
+     * see FullscreenLandscape, so the pedals are landscape there regardless). */
+    LaunchedEffect(tab) {
+        setLandscapeLock(tab == AppTab.GUITAR)
+    }
 
     val theme = scripturaTheme(dark, pal)
 
@@ -334,7 +342,11 @@ fun App() {
             Modifier
                 .fillMaxSize()
                 .background(theme.background)
-                .statusBarsPadding()
+                // status-bar inset for every section EXCEPT the pedal stage:
+                // the pedals run TRUE fullscreen (user: "make it open full
+                // mode without any gaps") — a landscape stage must reach the
+                // very edges, the inset would leave dark bands at the notch
+                .then(if (tab == AppTab.GUITAR) Modifier else Modifier.statusBarsPadding())
                 // iOS edge-swipe back: pops the SAME shared stack the Android
                 // system gesture pops (screen layers first — lyrics → songs
                 // list at the exact scroll — then the app-level walk)
@@ -434,7 +446,9 @@ fun App() {
                                         )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)
-                                    AppTab.GUITAR -> TetradStage(tetradModelLazy.value, tetradStackLazy.value)
+                                    AppTab.GUITAR -> FullscreenLandscape {
+                                        TetradStage(tetradModelLazy.value, tetradStackLazy.value)
+                                    }
                                 }
                             }
                         }

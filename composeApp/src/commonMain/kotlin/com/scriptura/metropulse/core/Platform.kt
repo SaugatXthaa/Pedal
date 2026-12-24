@@ -31,15 +31,17 @@ expect val isIosDevice: Boolean
  *  programmatic exit, so the confirmation is Android-only UI. */
 expect fun exitApp()
 
-/** Landscape lock — the WHOLE APP runs landscape since v1.38.3 (user
- *  request: "open in full landscape screen"). The parameter is ignored and
- *  kept only for API compatibility:
- *  Android: the manifest pins MainActivity to sensorLandscape and this call
- *  re-asserts it at runtime.
- *  iOS: landscape-only Info.plist + supportedInterfaceOrientationsFor in
- *  BOTH app entries (KotlinMain MetroAppDelegate and the Swift shell) answer
- *  landscape unconditionally; the legacy mp_landscape_lock default is pinned
- *  true. */
+/** Orientation gate — v1.39 (user: "Fix the landscape to portrait for all
+ *  section. Only keep landscape for pedals"):
+ *  enabled=true is the PEDAL STAGE (Guitar tab) → sensor-landscape;
+ *  enabled=false is every other section → portrait.
+ *  Android: runtime requestedOrientation flip (manifest default portrait,
+ *  configChanges absorbs the change without recreation).
+ *  iOS: writes the mp_landscape_lock flag that BOTH app entries answer in
+ *  supportedInterfaceOrientationsFor; the Swift shell additionally forces
+ *  the geometry update (requestGeometryUpdate on iOS 16+, KVC fallback
+ *  before); the framework-free kt IPA renders the stage rotated instead
+ *  (FullscreenLandscape) because K/N binds no rotation-request API. */
 expect fun setLandscapeLock(enabled: Boolean)
 
 /** System back handling, portable. Android wraps

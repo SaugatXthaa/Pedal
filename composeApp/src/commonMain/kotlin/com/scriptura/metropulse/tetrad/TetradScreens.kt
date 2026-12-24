@@ -12,12 +12,14 @@ const val ROW_HEIGHT = 86
 val SLOT_X = intArrayOf(66, 152, 236, 322, 408, 494, 580, 666)
 const val SLOT = 70
 const val PORT_LEFT_X = 8
-const val PORT_RIGHT_X = 750
+/* right port hugs the RIGHT edge of the (possibly widened) canvas */
+val PORT_RIGHT_X get() = RX(50)
 const val PORT_W = 44
 const val PORT_H = 76
 const val PANEL_TOP = 196
 val TITLE_STEPS = intArrayOf(70, 63, 56, 50, 45, 40, 36, 32)
-val SCENE_MENU_RECT = TRect(454, 44, 232, 416)
+/* scene popover anchored to the right edge (was x 454 of the 800 canvas) */
+val SCENE_MENU_RECT get() = TRect(RX(346), 44, 232, 416)
 
 data class SlotRef(val lane: Int, val col: Int)
 
@@ -31,7 +33,7 @@ fun buildGrid(m: TetradModel, l: TetradLayout) {
     val gridBottom = if (m.editorOpen) PANEL_TOP else T_HEIGHT
     buildGridHeader(m, l, p)
     buildChain(m, l, p, gridBottom)
-    l.text(TRect(0, 467, T_WIDTH, 13), TETRAD_VERSION, CAPTION, p.faint, Align.Center)
+    l.text(TRect(0, T_HEIGHT - 13, T_WIDTH, 13), TETRAD_VERSION, CAPTION, p.faint, Align.Center)
 
     if (m.sceneMenuOpen) buildSceneMenu(m, l, p)
 }
@@ -47,30 +49,31 @@ private fun presetSlotLabel(m: TetradModel): Pair<String, Color> {
 }
 
 private fun buildGridHeader(m: TetradModel, l: TetradLayout, p: TetradPalette) {
-    // ── header icon buttons (44×44 at y 2): undo, scenes, save, menu ──
-    l.control(TRect(743, 2, 44, 44), "Menu", Look.IconButton(TIcon.More, p.surface)) {
+    /* ── header icon buttons (44×44 at y 2): undo, scenes, save, menu ──
+       right-anchored so the widened canvas keeps them flush right */
+    l.control(TRect(RX(57), 2, 44, 44), "Menu", Look.IconButton(TIcon.More, p.surface)) {
         m.mainMenu = true
     }
-    l.control(TRect(693, 2, 44, 44), "Save", Look.IconButton(TIcon.Save, p.surface)) {
+    l.control(TRect(RX(107), 2, 44, 44), "Save", Look.IconButton(TIcon.Save, p.surface)) {
         m.keyboard = TKeyboard("Save Preset", m.preset.title, 40) { name ->
             m.keyboard = null
             m.saveAs(name, null)
         }
         m.keyboardPurpose = "save"
     }
-    l.control(TRect(646, 2, 44, 44), "Scenes", Look.IconButton(TIcon.ModeScene, p.surface)) {
+    l.control(TRect(RX(154), 2, 44, 44), "Scenes", Look.IconButton(TIcon.ModeScene, p.surface)) {
         m.sceneMenuOpen = !m.sceneMenuOpen
     }
     // scene badge
-    l.push(TRect(656, 12, 24, 24), "${'A' + m.selectedScene}",
+    l.push(TRect(RX(144), 12, 24, 24), "${'A' + m.selectedScene}",
         Look.Panel(if (m.sceneMenuOpen) p.faint else p.warning, 4f))
-    l.control(TRect(598, 2, 44, 44), "Undo", Look.IconButton(TIcon.Undo, p.surface)) {
+    l.control(TRect(RX(202), 2, 44, 44), "Undo", Look.IconButton(TIcon.Undo, p.surface)) {
         m.showToast("Edit history is kept per block — remove or re-add blocks to revert")
     }
 
     // ── preset title ──
     val (slotLabel, slotColor) = presetSlotLabel(m)
-    val left = 598
+    val left = RX(202)
     l.control(TRect(8, 8, left - 8, 80), "Title", Look.Bar(Color.Transparent, 0f)) {
         m.navigate(TScreen.PRESETS)
     }
@@ -94,14 +97,14 @@ private fun buildGridHeader(m: TetradModel, l: TetradLayout, p: TetradPalette) {
         RigStageMode.SCENE -> TIcon.ModeScene
         else -> TIcon.Footswitch
     }
-    l.control(TRect(600, 52, 192, 40), "Mode", Look.Bar(Color.Transparent, 0f)) {
+    l.control(TRect(RX(200), 52, 192, 40), "Mode", Look.Bar(Color.Transparent, 0f)) {
         m.cycleStageMode()
     }
-    l.push(TRect(600, 52, 192, 40), modeLabel, Look.Text(TetradFont(22, androidx.compose.ui.text.font.FontWeight.Bold),
+    l.push(TRect(RX(200), 52, 192, 40), modeLabel, Look.Text(TetradFont(22, androidx.compose.ui.text.font.FontWeight.Bold),
         p.text, Align.Right).let { it })
     // glyph before the label
     val labelW = estimateTextWidth(modeLabel, 22)
-    l.push(TRect(600 + 192 - 26 - labelW.toInt() - 36, 60, 24, 24), modeLabel, Look.Glyph(modeIcon, 24, p.text))
+    l.push(TRect(RX(200) + 192 - 26 - labelW.toInt() - 36, 60, 24, 24), modeLabel, Look.Glyph(modeIcon, 24, p.text))
 }
 
 private fun drawTitle(l: TetradLayout, m: TetradModel, x: Int, y: Int, slotLabel: String,
@@ -114,7 +117,7 @@ private fun drawTitle(l: TetradLayout, m: TetradModel, x: Int, y: Int, slotLabel
     val letterW = estimateTextWidth(letter, size)
     l.push(TRect(x + numW.toInt() + 4, y, letterW.toInt(), 80), letter, Look.Text(TetradFont(size, androidx.compose.ui.text.font.FontWeight.Bold), slotColor, Align.Left))
     val nameX = x + numW.toInt() + letterW.toInt() + 4 + (if (numTl.isEmpty()) 0 else 15)
-    l.push(TRect(nameX, y, 800 - nameX - 8, 80), name,
+    l.push(TRect(nameX, y, T_WIDTH - nameX - 8, 80), name,
         Look.Text(TetradFont(size, androidx.compose.ui.text.font.FontWeight.Bold), p.text, Align.Left))
 }
 
@@ -231,12 +234,18 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
     l.push(TRect(0, PANEL_TOP, T_WIDTH, T_HEIGHT - PANEL_TOP), "", Look.Bar(p.background, 0f))
     val header = PANEL_TOP + 8
 
+    /* right-anchored header controls (scene stepper, bypass, close) — the
+       widened canvas keeps them flush right with the same spacing */
+    val sceneX = RX(298)
+    val bypassX = RX(148)
+    val closeX = RX(74)
+
     // ⋮ menu
     l.control(TRect(8, header, 44, 44), "Menu", Look.IconButton(TIcon.More, TAB_IDLE)) {
         m.rowMenu = 0 to def.name
     }
     // name box
-    val nameRight = if (def.params.isNotEmpty()) 422 else 494
+    val nameRight = if (def.params.isNotEmpty()) sceneX - 80 else sceneX - 8
     l.push(TRect(60, header, nameRight - 60, 44), "", Look.Bar(Color.Transparent, 0f))
     l.text(TRect(60, header + 1, nameRight - 60, 18), def.category.name.uppercase(), CAPTION, p.muted)
     l.control(TRect(60, header + 20, nameRight - 60, 26), "Name", Look.Bar(Color.Transparent, 0f)) {
@@ -245,37 +254,37 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
     l.push(TRect(60, header + 20, nameRight - 60, 26), def.name, Look.Text(LARGE, hue, Align.Left))
 
     // scene selector
-    l.push(TRect(502, header, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
-    l.control(TRect(506, header, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
+    l.push(TRect(sceneX, header, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
+    l.control(TRect(sceneX + 4, header, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
         m.selectScene((m.selectedScene + 7) % 8)
     }
-    l.push(TRect((514f).toInt(), (header + 16f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
-    l.push(TRect(502 + 54, header + 10, 24, 24), "${'A' + m.selectedScene}",
+    l.push(TRect((sceneX + 12f).toInt(), (header + 16f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
+    l.push(TRect(sceneX + 54, header + 10, 24, 24), "${'A' + m.selectedScene}",
         Look.Panel(p.warning, 5f))
-    l.text(TRect(502 + 54, header + 10, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
-    l.control(TRect(594, header, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
+    l.text(TRect(sceneX + 54, header + 10, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
+    l.control(TRect(sceneX + 92, header, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
         m.selectScene((m.selectedScene + 1) % 8)
     }
-    l.push(TRect((602f).toInt(), (header + 16f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
+    l.push(TRect((sceneX + 100f).toInt(), (header + 16f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
 
     // bypass
-    l.control(TRect(652, header, 66, 44), "Bypass", Look.Bar(TAB_IDLE, 8f)) {
+    l.control(TRect(bypassX, header, 66, 44), "Bypass", Look.Bar(TAB_IDLE, 8f)) {
         m.toggleBypass(lane, col)
     }
     if (slot.bypassed) {
-        drawBypassedGlyph(l, 652 + 33 - 12, header + 22 - 12, hue, p)
+        drawBypassedGlyph(l, bypassX + 33 - 12, header + 22 - 12, hue, p)
     } else {
-        l.push(TRect((652 + 33f - 12f).toInt(), (header + 22f - 12f).toInt(), 24, 24), "", Look.Glyph(TIcon.Power, 24, p.text))
+        l.push(TRect((bypassX + 33f - 12f).toInt(), (header + 22f - 12f).toInt(), 24, 24), "", Look.Glyph(TIcon.Power, 24, p.text))
     }
 
     // ✓ close
-    l.control(TRect(726, header, 66, 44), "Close", Look.IconButton(TIcon.Check, p.panel)) {
+    l.control(TRect(closeX, header, 66, 44), "Close", Look.IconButton(TIcon.Check, p.panel)) {
         m.closeEditor()
     }
 
-    // parameter card
+    // parameter card — full width of the widened canvas
     val cardTop = header + 52
-    val card = TRect(8, cardTop, 784, T_HEIGHT - 8 - cardTop)
+    val card = TRect(8, cardTop, T_WIDTH - 16, T_HEIGHT - 8 - cardTop)
     val specs = def.params
     if (specs.isEmpty()) {
         l.push(card, "", Look.Panel(CARD_GREY, 8f))
@@ -285,19 +294,23 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
     val rows = ((specs.size + 4) / 5).coerceIn(1, 2)
     val cardH = rows * 109 - 2
     l.push(TRect(card.x, card.y, card.w, cardH), "", Look.Panel(CARD_GREY, 8f))
+    /* five columns stretch to the full (widened) card instead of a fixed
+       157 px pitch — knobs keep their internal geometry (dial anchored to
+       each cell's right edge) and the row spans edge to edge */
+    val colW = card.w / 5
     // dividers
     val n = minOf(specs.size, 10)
     for (i in 0 until n) {
         val colIdx = i % 5
         val rowIdx = i / 5
         if (colIdx > 0) {
-            l.push(TRect(card.x + colIdx * 157 - 1, card.y + rowIdx * 109 + 15, 1, 78), "", Look.Bar(p.divider, 0f))
+            l.push(TRect(card.x + colIdx * colW - 1, card.y + rowIdx * 109 + 15, 1, 78), "", Look.Bar(p.divider, 0f))
         }
     }
     for (i in 0 until n) {
         val colIdx = i % 5
         val rowIdx = i / 5
-        val cell = TRect(card.x + colIdx * 157, card.y + rowIdx * 109, 156, 107)
+        val cell = TRect(card.x + colIdx * colW, card.y + rowIdx * 109, colW - 1, 107)
         val spec = specs[i]
         val pos = m.paramPos(lane, col, spec)
         val value = m.paramValue(lane, col, spec)
@@ -314,8 +327,15 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
             sceneMark = false,
         ),
             onTap = { m.focusedKnob = if (focused) -1 else i },
+            /* v1.39 knob fix — "increases or decreases the knobs it doesn't
+             * work": the old closure captured `pos` from THIS layout build,
+             * so every move event during a drag reset the parameter to
+             * startPos + perEventDelta and the knob never accumulated. The
+             * current position is now re-read from the live rig state for
+             * every event, so consecutive deltas stack like any normal knob. */
             onDrag = { dx, dy ->
-                val newPos = (pos + (dx - dy) / 160f).coerceIn(0f, 1f)
+                val cur = m.paramPos(lane, col, spec)
+                val newPos = (cur + (dx - dy) / 160f).coerceIn(0f, 1f)
                 m.adjustParam(lane, col, spec, newPos)
             },
             dragLock = true,
@@ -470,9 +490,22 @@ fun buildPicker(m: TetradModel, l: TetradLayout) {
             y += MODEL_ROW
         }
     }
-    // close veil on outside tap
-    l.control(TRect(0, 0, T_WIDTH, T_HEIGHT), "Dismiss", Look.Bar(Color.Transparent, 0f)) {
-        m.closePicker()
+    // close tap-zones OUTSIDE the drawer only (v1.39 fix — "non of these
+    // options are working and cannot choose anything no cabs, no amps or any
+    // effects"): the old fullscreen Dismiss control sat TOPMOST over the
+    // whole stage and hit() returns the topmost item, so EVERY tap on a
+    // category or model row landed on Dismiss and just closed the picker.
+    // The drawer interior is now untouchable-by-dismiss; only the area left
+    // / right of it closes, exactly like the popover() bands.
+    if (m.pickerCategory == null) {
+        l.control(TRect(0, 0, drawer.x, T_HEIGHT), "Dismiss", Look.Bar(Color.Transparent, 0f)) {
+            m.closePicker()
+        }
+    } else {
+        l.control(TRect(DRAWER_W, 0, (T_WIDTH - DRAWER_W).coerceAtLeast(1), T_HEIGHT), "Dismiss",
+            Look.Bar(Color.Transparent, 0f)) {
+            m.closePicker()
+        }
     }
 }
 
@@ -486,7 +519,7 @@ fun buildGig(m: TetradModel, l: TetradLayout) {
 
     // header
     val (slotLabel, slotColor) = presetSlotLabel(m)
-    val modeRight = 568
+    val modeRight = RX(232)
     val titleRight = modeRight - 8
     val titleW = titleRight - 28
     val title = "$slotLabel ${m.preset.title}${if (m.dirty) " *" else ""}"
@@ -502,35 +535,37 @@ fun buildGig(m: TetradModel, l: TetradLayout) {
         RigStageMode.STOMP -> "STOMP"
         RigStageMode.HYBRID -> "HYB"
     }
-    l.control(TRect(568, 8, 66, 44), "Mode", Look.Bar(p.panel, 8f)) {
+    l.control(TRect(RX(232), 8, 66, 44), "Mode", Look.Bar(p.panel, 8f)) {
         m.cycleStageMode()
     }
-    l.text(TRect(568, 8, 66, 44), modeLabel, SMALL_BOLD, p.text, Align.Center)
+    l.text(TRect(RX(232), 8, 66, 44), modeLabel, SMALL_BOLD, p.text, Align.Center)
 
     // scene badge
-    l.control(TRect(642, 8, 44, 44), "Scene", Look.Bar(Color.Transparent, 0f)) { m.sceneMenuOpen = true }
-    l.push(TRect(652, 18, 24, 24), "", Look.Panel(p.warning, 4f))
-    l.text(TRect(652, 18, 24, 24), "${'A' + m.selectedScene}", SMALL_BOLD, p.onAccent, Align.Center)
+    l.control(TRect(RX(158), 8, 44, 44), "Scene", Look.Bar(Color.Transparent, 0f)) { m.sceneMenuOpen = true }
+    l.push(TRect(RX(148), 18, 24, 24), "", Look.Panel(p.warning, 4f))
+    l.text(TRect(RX(148), 18, 24, 24), "${'A' + m.selectedScene}", SMALL_BOLD, p.onAccent, Align.Center)
 
     // ✓ close
-    l.control(TRect(694, 8, 98, 44), "Close", Look.IconButton(TIcon.Check, p.panel)) {
+    l.control(TRect(RX(106), 8, 98, 44), "Close", Look.IconButton(TIcon.Check, p.panel)) {
         m.navigate(TScreen.GRID)
     }
 
     // progress/tuner bar
     val note = noteFor(m.pitchHz, m.tunerRef)
     val inTune = note != null && kotlin.math.abs(note.second) <= 3f
-    l.push(TRect(8, 60, 784, 8), "", Look.Bar(if (inTune) TUNER_IN else p.surface, 4f))
+    l.push(TRect(8, 60, T_WIDTH - 16, 8), "", Look.Bar(if (inTune) TUNER_IN else p.surface, 4f))
     if (note != null && !inTune) {
         val segW = 171
-        val x = 8 + (((note.second.coerceIn(-50f, 50f) / 100f) + 0.5f) * (784 - segW)).toInt()
+        val x = 8 + (((note.second.coerceIn(-50f, 50f) / 100f) + 0.5f) * (T_WIDTH - 16 - segW)).toInt()
         l.push(TRect(x, 60, segW, 8), "", Look.Bar(p.text, 4f))
     }
 
-    // 4×2 tiles
+    // 4×2 tiles — spread across the full (widened) canvas: at 800 wide the
+    // pitch is exactly the classic 198
     val stomps = stompAssignments(m.preset)
+    val tilePitch = (T_WIDTH - 16 - TILE_W) / 3
     for (i in 0 until 8) {
-        val tx = 8 + (i % 4) * 198
+        val tx = 8 + (i % 4) * tilePitch
         val ty = 76 + (i / 4) * 202
         val tile = TRect(tx, ty, TILE_W, TILE_H)
         when (m.preset.stageMode) {

@@ -74,6 +74,10 @@ fun buildMainMenu(m: TetradModel, l: TetradLayout) {
     row("Settings", TIcon.Gear) { m.navigate(TScreen.SETTINGS) }
 }
 
+/* horizontal centering offset for the fixed-width overlay panels when the
+   canvas is wider than the classic 800 (t = (T_WIDTH - 800) / 2) */
+private fun cxOffset(): Int = (T_WIDTH - 800) / 2
+
 /* ── confirm dialog (overlay.rs message_panel) ─────────────────────── */
 fun buildDialog(m: TetradModel, l: TetradLayout) {
     val p = m.palette
@@ -81,7 +85,7 @@ fun buildDialog(m: TetradModel, l: TetradLayout) {
     l.overlay()
     val lines = kotlin.math.ceil(d.body.length / 46.0).toInt().coerceAtLeast(1)
     val h = 150 + maxOf(lines * 26, 90)
-    val panel = TRect(160, (T_HEIGHT - h) / 2, 480, h)
+    val panel = TRect(160 + cxOffset(), (T_HEIGHT - h) / 2, 480, h)
     l.push(panel, "", Look.Panel(p.panel, 8f))
     l.text(TRect(panel.x + 24, panel.y + 16, panel.w - 48, 30), d.title, LARGE_BOLD, p.text)
     l.paragraph(TRect(panel.x + 24, panel.y + 60, 432, h - 130), d.body, MEDIUM, p.muted, 4)
@@ -107,13 +111,13 @@ fun buildKeyboard(m: TetradModel, l: TetradLayout) {
     // top sheet
     l.push(TRect(0, 0, T_WIDTH, 200), "", Look.Bar(p.background, 0f))
     l.text(TRect(24, 18, 600, 20), kb.title, BODY_BOLD, p.text)
-    l.control(TRect(24, 44, 752, 60), "Field", Look.Bar(Color.Transparent, 0f)) {}
-    l.push(TRect(24, 44, 752, 60), "", Look.Panel(p.surface, 10f))
-    l.push(TRect(25, 45, 750, 58), "", Look.Panel(Color.Transparent, 10f, p.accent))
-    l.text(TRect(40, 44, 720, 60), kb.text.ifEmpty { "Type a name" }, XLARGE_BOLD,
+    l.control(TRect(24, 44, T_WIDTH - 48, 60), "Field", Look.Bar(Color.Transparent, 0f)) {}
+    l.push(TRect(24, 44, T_WIDTH - 48, 60), "", Look.Panel(p.surface, 10f))
+    l.push(TRect(25, 45, T_WIDTH - 50, 58), "", Look.Panel(Color.Transparent, 10f, p.accent))
+    l.text(TRect(40, 44, T_WIDTH - 80, 60), kb.text.ifEmpty { "Type a name" }, XLARGE_BOLD,
         if (kb.text.isEmpty()) p.faint else p.text)
     l.text(TRect(24, 112, 400, 20), "Characters left: ${kb.maxLength - kb.text.length}", BODY, p.muted)
-    l.button(TRect(616, 112, 160, 40), "CANCEL", BtnStyle.Secondary) { m.keyboard = null }
+    l.button(TRect(T_WIDTH - 184, 112, 160, 40), "CANCEL", BtnStyle.Secondary) { m.keyboard = null }
     // keys area
     l.push(TRect(0, 200, T_WIDTH, 280), "", Look.Bar(p.surface, 0f))
     val layer = when (kb.layer) { 0 -> KB_LETTERS; 1 -> KB_DIGITS; else -> KB_SYMBOLS }
@@ -145,10 +149,10 @@ fun buildKeyboard(m: TetradModel, l: TetradLayout) {
         kb.shift = when (kb.shift) { 0 -> 1; 1 -> 2; else -> 0 }
     }
     l.push(TRect((13f + 43f).toInt(), rowY2 + 18, 24, 24), "", Look.Glyph(TIcon.Shift, 24, if (kb.shift > 0) p.onAccent else p.text))
-    l.control(TRect(676, rowY2, 111, 60), "Backspace", Look.Bar(p.canvas, 6f)) {
+    l.control(TRect(T_WIDTH - 124, rowY2, 111, 60), "Backspace", Look.Bar(p.canvas, 6f)) {
         if (kb.text.isNotEmpty()) kb.text = kb.text.dropLast(1)
     }
-    l.push(TRect((676f + 43f).toInt(), rowY2 + 18, 24, 24), "", Look.Glyph(TIcon.Backspace, 24, p.text))
+    l.push(TRect((T_WIDTH - 124f + 43f).toInt(), rowY2 + 18, 24, 24), "", Look.Glyph(TIcon.Backspace, 24, p.text))
     // bottom row
     val rowY3 = 210 + 3 * 66 - 6
     l.control(TRect(13, rowY3, 111, 60), "Layer", Look.Bar(p.canvas, 6f)) {
@@ -156,16 +160,16 @@ fun buildKeyboard(m: TetradModel, l: TetradLayout) {
     }
     l.text(TRect(13, rowY3, 111, 60), when (kb.layer) { 0 -> "123"; 1 -> "ABC"; else -> "#+=" },
         BODY, p.text, Align.Center)
-    l.control(TRect(130, rowY3, 501, 60), "Space", Look.Bar(p.canvas, 6f)) {
+    l.control(TRect(130, rowY3, T_WIDTH - 163 - 6 - 130, 60), "Space", Look.Bar(p.canvas, 6f)) {
         if (kb.text.length < kb.maxLength) kb.text += " "
     }
-    l.text(TRect(130, rowY3, 501, 60), "space", BODY, p.muted, Align.Center)
-    l.control(TRect(637, rowY3, 150, 60), "Done", Look.Bar(p.accent, 6f)) {
+    l.text(TRect(130, rowY3, T_WIDTH - 163 - 6 - 130, 60), "space", BODY, p.muted, Align.Center)
+    l.control(TRect(T_WIDTH - 163, rowY3, 150, 60), "Done", Look.Bar(p.accent, 6f)) {
         val text = kb.text
         m.keyboard = null
         kb.onDone(text)
     }
-    l.text(TRect(637, rowY3, 150, 60), "Done", BODY_BOLD, p.onAccent, Align.Center)
+    l.text(TRect(T_WIDTH - 163, rowY3, 150, 60), "Done", BODY_BOLD, p.onAccent, Align.Center)
 }
 
 /* ── numeric keypad (numeric.rs) ───────────────────────────────────── */
@@ -180,13 +184,13 @@ fun buildNumeric(m: TetradModel, l: TetradLayout) {
         m.numeric = null
         n.onDone(v)
     }
-    l.control(TRect(40, 79, 720, 60), "Field", Look.Bar(Color.Transparent, 0f)) {}
-    l.push(TRect(40, 79, 720, 60), "", Look.Panel(p.surface, 10f, p.accent))
-    l.text(TRect(56, 79, 688, 60), n.text, XLARGE_BOLD, p.text)
+    l.control(TRect(40 + cxOffset(), 79, 720, 60), "Field", Look.Bar(Color.Transparent, 0f)) {}
+    l.push(TRect(40 + cxOffset(), 79, 720, 60), "", Look.Panel(p.surface, 10f, p.accent))
+    l.text(TRect(56 + cxOffset(), 79, 688, 60), n.text, XLARGE_BOLD, p.text)
     l.text(TRect(0, 176, T_WIDTH, 18), "Values from ${TNumeric.format(n.min, n.decimals)} to ${TNumeric.format(n.max, n.decimals)} ${n.unit}",
         CAPTION, p.faint, Align.Center)
 
-    val keyX = intArrayOf(224, 344, 464)
+    val keyX = intArrayOf(224, 344, 464).map { it + cxOffset() }.toIntArray()
     val keyY = intArrayOf(215, 280, 344, 408)
     val value = n.text.toFloatOrNull() ?: 0f
     val negative = value < 0f
@@ -228,7 +232,7 @@ fun buildNumeric(m: TetradModel, l: TetradLayout) {
 /* ── scene editor draft (state.rs scene draft) ─────────────────────── */
 fun buildSceneDraft(m: TetradModel, l: TetradLayout) {
     val p = m.palette
-    val panel = TRect(80, 24, 640, 432)
+    val panel = TRect(80 + cxOffset(), 24, 640, 432)
     l.overlay()
     l.push(panel, "", Look.Panel(p.panel, 8f))
     l.text(TRect(panel.x + 24, panel.y + 16, 400, 30), "Edit Scene ${'A' + m.draftSceneIdx}", LARGE_BOLD, p.text)
@@ -272,7 +276,7 @@ fun buildSceneDraft(m: TetradModel, l: TetradLayout) {
 fun buildSaveTarget(m: TetradModel, l: TetradLayout) {
     val p = m.palette
     l.overlay()
-    val panel = TRect(80, 24, 640, 432)
+    val panel = TRect(80 + cxOffset(), 24, 640, 432)
     l.push(panel, "", Look.Panel(p.panel, 8f))
     l.text(TRect(panel.x + 24, panel.y + 16, 500, 30), "Save “${m.pendingSaveName}” into", LARGE_BOLD, p.text)
     for (i in 0 until 32) {

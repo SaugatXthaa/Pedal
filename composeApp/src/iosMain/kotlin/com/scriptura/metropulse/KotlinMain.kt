@@ -209,14 +209,21 @@ class MetroAppDelegate : UIResponder, UIApplicationDelegateProtocol {
         CrashBox.markStage("suspended")
     }
 
-    /* ── orientation (LANDSCAPE-ONLY since v1.38.3 — user request) ────────
-     * UIKit consults this on EVERY rotation attempt. The app is
-     * landscape-only: the answer is unconditional landscape, matching the
-     * Info.plist (no portrait entries) and the Swift shell's AppDelegate —
-     * so the app opens straight into full landscape on iPhone and iPad and
-     * never rotates to portrait. */
+    /* ── orientation (v1.39 — portrait everywhere, landscape = pedals) ────
+     * UIKit consults this on EVERY rotation attempt. The Kotlin flag written
+     * by setLandscapeLock decides: pedal stage up → landscape (both sides);
+     * any other section → portrait. The framework-free kt IPA cannot force
+     * an OS rotation (no bindable API), so while the pedals are up in a
+     * portrait window the stage additionally renders itself rotated 90°
+     * (FullscreenLandscape in TetradStage.kt) — the user always SEES a
+     * full-bleed landscape pedalboard either way. */
     override fun application(
         application: UIApplication,
         supportedInterfaceOrientationsForWindow: UIWindow?,
-    ): ULong = platform.UIKit.UIInterfaceOrientationMaskLandscape
+    ): ULong =
+        if (NSUserDefaults.standardUserDefaults.boolForKey("mp_landscape_lock")) {
+            platform.UIKit.UIInterfaceOrientationMaskLandscape
+        } else {
+            platform.UIKit.UIInterfaceOrientationMaskPortrait
+        }
 }

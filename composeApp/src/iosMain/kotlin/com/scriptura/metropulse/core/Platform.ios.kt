@@ -92,25 +92,34 @@ actual fun requestMicPermission(onResult: (Boolean) -> Unit) {
  *  Android-only UI, so this stays a no-op on iOS. */
 actual fun exitApp() { /* intentionally empty on iOS */ }
 
-/* ── landscape lock (the WHOLE APP — landscape-only since v1.38.3) ──────── */
+/* ── orientation gate (v1.39 — portrait everywhere, landscape = pedals) ──── */
 
-/** NSUserDefaults key the app entries historically read for the pedals-only
- *  gate. Since v1.38.3 the app is landscape-ONLY (user request: "open in
- *  full landscape screen"): both app entries answer landscape
- *  unconditionally and this key is pinned to true so an OTA-updated old
- *  build's flag can never flip a device back to portrait. */
+/** NSUserDefaults key both app entries read in
+ *  supportedInterfaceOrientationsFor: true → landscape (pedal stage),
+ *  false/absent → portrait (every other section). */
 internal const val LANDSCAPE_LOCK_KEY = "mp_landscape_lock"
+
+/** Notification the Swift shell observes to force the actual rotation
+ *  (requestGeometryUpdate on iOS 16+ / KVC fallback before) the moment the
+ *  Kotlin flag flips. Kotlin cannot call those APIs itself — K/N 2.0.21
+ *  binds neither requestGeometryUpdate nor attemptRotationToDeviceOrientation. */
+internal const val ORIENTATION_CHANGED_NOTIFICATION = "mp_orientation_changed"
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun setLandscapeLock(enabled: Boolean) {
     runCatching {
-        /* Landscape is the ONLY orientation now — the parameter is kept for
-         * API compatibility and ignored, and the flag is pinned true (the
-         * rotation decision itself lives in the two delegates:
-         * KotlinMain.kt MetroAppDelegate + the Swift shell's AppDelegate,
-         * both returning UIInterfaceOrientationMaskLandscape directly, and
-         * the Info.plist carries no portrait entries at all). */
-        NSUserDefaults.standardUserDefaults.setBool(true, forKey = LANDSCAPE_LOCK_KEY)
+        val d = NSUserDefaults.standardUserDefaults
+        // only touch the default when the value actually changes — every
+        // write posts a didChange notification and each one used to trigger
+        // a redundant rotation pass on the Swift side
+        if (d.boolForKey(LANDSCAPE_LOCK_KEY) != enabled) {
+            d.setBool(enabled, forKey = LANDSCAPE_LOCK_KEY)
+        }
+        dispatch_async(dispatch_get_main_queue()) {
+            NSNotificationCenter.defaultCenter.postNotificationName(
+                ORIENTATION_CHANGED_NOTIFICATION, null,
+            )
+        }
     }
 }
 

@@ -10,9 +10,10 @@ import com.scriptura.metropulse.rig.rigPresetsDir
 import kotlin.math.abs
 import kotlin.math.log2
 
-/* shared page header: page title left, optional close ✓ at CLOSE_BUTTON */
-const val CLOSE_X = 694
-val CLOSE_BUTTON = TRect(CLOSE_X, 8, 98, 44)
+/* shared page header: page title left, optional close ✓ at CLOSE_BUTTON.
+   CLOSE stays anchored to the RIGHT edge of the (widened) canvas. */
+val CLOSE_X get() = RX(106)
+val CLOSE_BUTTON get() = TRect(CLOSE_X, 8, 98, 44)
 
 fun pageHeader(m: TetradModel, l: TetradLayout, title: String, close: Boolean = true) {
     val p = m.palette
@@ -60,20 +61,18 @@ fun buildTuner(m: TetradModel, l: TetradLayout) {
     l.text(TRect(250, 345, 300, 26), if (note != null && m.pitchHz > 0) decString(m.pitchHz, 1) + " Hz" else "",
         BODY, p.muted, Align.Center)
 
-    // settings panel
-    val panel = TRect(8, 366, 784, 107)
+    // settings panel — full width, 5 columns stretch across it
+    val panel = TRect(8, 366, T_WIDTH - 16, 107)
+    val colW = panel.w / 5
     l.push(panel, "", Look.Panel(CARD_GREY, 8f))
-    l.push(TRect(panel.x + 157 - 1, panel.y + 15, 1, 78), "", Look.Bar(p.divider, 0f))
-    l.push(TRect(panel.x + 2 * 157 - 1, panel.y + 15, 1, 78), "", Look.Bar(p.divider, 0f))
-    l.push(TRect(panel.x + 3 * 157 - 1, panel.y + 15, 1, 78), "", Look.Bar(p.divider, 0f))
-    l.push(TRect(panel.x + 4 * 157 - 1, panel.y + 15, 1, 78), "", Look.Bar(p.divider, 0f))
+    for (c in 1 until 5) l.push(TRect(panel.x + c * colW - 1, panel.y + 15, 1, 78), "", Look.Bar(p.divider, 0f))
     // FREQ knob
-    val freqCell = TRect(panel.x, panel.y, 157, 107)
+    val freqCell = TRect(panel.x, panel.y, colW, 107)
     l.control(freqCell, "FREQ", Look.Knob("FREQ", decString(m.tunerRef, 1), "Hz",
         p.accent, (m.tunerRef - 430f) / 20f, true, false, false, false),
         onDrag = { dx, dy -> m.changeTunerRef(m.tunerRef + (dx - dy) * 0.05f) }, dragLock = true)
     // INPUT dropdown (informational: shows active audio input)
-    val inputCell = TRect(panel.x + 157, panel.y, 157, 107)
+    val inputCell = TRect(panel.x + colW, panel.y, colW, 107)
     l.text(TRect(inputCell.x + 10, inputCell.y + 6, 137, 28), "INPUT", BODY, p.text)
     l.control(TRect(inputCell.x + 10, inputCell.y + 36, 137, 37), "Input", Look.Bar(Color.Transparent, 0f)) {
         m.showToast(if (m.usbDeviceName.isEmpty()) "Built-in microphone" else m.usbDeviceName)
@@ -81,12 +80,12 @@ fun buildTuner(m: TetradModel, l: TetradLayout) {
     l.push(TRect(inputCell.x + 10, inputCell.y + 36, 137, 37), "",
         Look.DropdownField(if (m.usbDeviceName.isEmpty()) "BUILT-IN" else "USB", compact = true))
     // MUTE toggle
-    val muteCell = TRect(panel.x + 2 * 157, panel.y, 157, 107)
+    val muteCell = TRect(panel.x + 2 * colW, panel.y, colW, 107)
     l.control(muteCell, "MUTED", Look.Knob("MUTED", "", null, p.danger, if (m.tunerMuted) 1f else 0f,
         false, false, false, false, switchCell = true),
         onTap = { m.tunerMuted = !m.tunerMuted })
     // LIVE TUNER switch
-    val liveCell = TRect(panel.x + 3 * 157, panel.y, 157, 107)
+    val liveCell = TRect(panel.x + 3 * colW, panel.y, colW, 107)
     l.text(TRect(liveCell.x + 10, liveCell.y + 6, 137, 28), "LIVE TUNER", BODY, p.text)
     l.control(TRect(liveCell.x + 16, liveCell.cy.toInt() - 23, 100, 46), "Live", Look.Bar(Color.Transparent, 0f)) {
         m.liveTuner = !m.liveTuner
@@ -126,23 +125,25 @@ fun buildLooper(m: TetradModel, l: TetradLayout) {
         m.showToast("Looper params live in the chain — add the Looper block to edit")
     }
     // scene stepper
-    l.push(TRect(544, 8, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
-    l.control(TRect(548, 8, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
+    // looper header stepper — right-anchored group
+    val stepX = RX(256)
+    l.push(TRect(stepX, 8, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
+    l.control(TRect(stepX + 4, 8, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
         m.selectScene((m.selectedScene + 7) % 8)
     }
-    l.push(TRect((556f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
-    l.push(TRect(598, 18, 24, 24), "", Look.Panel(p.warning, 5f))
-    l.text(TRect(598, 18, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
-    l.control(TRect(636, 8, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
+    l.push(TRect((stepX + 12f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
+    l.push(TRect(stepX + 54, 18, 24, 24), "", Look.Panel(p.warning, 5f))
+    l.text(TRect(stepX + 54, 18, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
+    l.control(TRect(stepX + 92, 8, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
         m.selectScene((m.selectedScene + 1) % 8)
     }
-    l.push(TRect((644f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
-    l.push(TRect(684, 14, 1, 32), "", Look.Bar(p.muted, 0f))
+    l.push(TRect((stepX + 100f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
+    l.push(TRect(RX(116), 14, 1, 32), "", Look.Bar(p.muted, 0f))
     l.control(CLOSE_BUTTON, "Close", Look.IconButton(TIcon.Check, p.panel)) { m.pop() }
 
     // panel
-    l.push(TRect(8, 60, 784, 208), "", Look.Panel(p.panel, 8f))
-    l.push(TRect(8, 168, 784, 100), "", Look.Panel(p.surface, 8f))
+    l.push(TRect(8, 60, T_WIDTH - 16, 208), "", Look.Panel(p.panel, 8f))
+    l.push(TRect(8, 168, T_WIDTH - 16, 100), "", Look.Panel(p.surface, 8f))
     val transport = m.transport.value
     val stateLine = when (transport) {
         LiveRigTransport.STOPPED -> "USE ● TO START RECORDING"
@@ -214,19 +215,20 @@ fun buildTempo(m: TetradModel, l: TetradLayout) {
     val p = m.palette
     l.push(TRect(0, 0, T_WIDTH, T_HEIGHT), "", Look.Bar(p.canvas, 0f))
     pageHeader(m, l, "Tempo")
-    // scene stepper
-    l.push(TRect(544, 8, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
-    l.control(TRect(548, 8, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
+    // tempo header stepper — right-anchored group
+    val stepX = RX(256)
+    l.push(TRect(stepX, 8, 132, 44), "", Look.Panel(TAB_IDLE, 8f))
+    l.control(TRect(stepX + 4, 8, 40, 44), "Prev", Look.Bar(Color.Transparent, 0f)) {
         m.selectScene((m.selectedScene + 7) % 8)
     }
-    l.push(TRect((556f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
-    l.push(TRect(598, 18, 24, 24), "", Look.Panel(p.warning, 5f))
-    l.text(TRect(598, 18, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
-    l.control(TRect(636, 8, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
+    l.push(TRect((stepX + 12f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepBack, 16, p.text))
+    l.push(TRect(stepX + 54, 18, 24, 24), "", Look.Panel(p.warning, 5f))
+    l.text(TRect(stepX + 54, 18, 24, 24), "${'A' + m.selectedScene}", MEDIUM_BOLD, p.onAccent, Align.Center)
+    l.control(TRect(stepX + 92, 8, 40, 44), "Next", Look.Bar(Color.Transparent, 0f)) {
         m.selectScene((m.selectedScene + 1) % 8)
     }
-    l.push(TRect((644f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
-    l.push(TRect(684, 14, 1, 32), "", Look.Bar(p.muted, 0f))
+    l.push(TRect((stepX + 100f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
+    l.push(TRect(RX(116), 14, 1, 32), "", Look.Bar(p.muted, 0f))
 
     // BPM
     l.control(TRect(240, 38, 320, 88), "BPM", Look.Bar(Color.Transparent, 0f)) {
@@ -248,44 +250,45 @@ fun buildTempo(m: TetradModel, l: TetradLayout) {
             Look.Dot(if (lit) p.text else p.section, 12f))
     }
 
-    // settings panel 2×5
-    val panel = TRect(8, 257, 784, 216)
+    // settings panel 2×5 — columns stretch across the full width
+    val panel = TRect(8, 257, T_WIDTH - 16, 216)
+    val colW = panel.w / 5
     l.push(panel, "", Look.Panel(CARD_GREY, 8f))
-    for (c in 1 until 5) l.push(TRect(panel.x + c * 157 - 1, panel.y + 14, 1, 78), "", Look.Bar(p.divider, 0f))
+    for (c in 1 until 5) l.push(TRect(panel.x + c * colW - 1, panel.y + 14, 1, 78), "", Look.Bar(p.divider, 0f))
     l.push(TRect(panel.x, panel.y + 107, panel.w, 2), "", Look.Bar(p.divider, 0f))
-    for (c in 1 until 5) l.push(TRect(panel.x + c * 157 - 1, panel.y + 121, 1, 78), "", Look.Bar(p.divider, 0f))
+    for (c in 1 until 5) l.push(TRect(panel.x + c * colW - 1, panel.y + 121, 1, 78), "", Look.Bar(p.divider, 0f))
 
     // row 1: BPM knob, MODE, TEMPO LED, VOLUME, MUTE
-    l.control(TRect(panel.x, panel.y, 157, 107), "TEMPO BPM", Look.Knob("TEMPO BPM",
+    l.control(TRect(panel.x, panel.y, colW, 107), "TEMPO BPM", Look.Knob("TEMPO BPM",
         m.bpm.toString(), null, p.accent, (m.bpm - 40f) / 200f, false, false, false, false),
         onDrag = { dx, dy -> m.changeBpm(m.bpm + ((dx - dy) / 3f).toInt()) }, dragLock = true)
-    val modeCell = TRect(panel.x + 157, panel.y, 157, 107)
+    val modeCell = TRect(panel.x + colW, panel.y, colW, 107)
     l.text(TRect(modeCell.x + 10, modeCell.y + 6, 137, 28), "MODE", BODY, p.text)
     l.push(TRect(modeCell.x + 16, modeCell.y + 44, 22, 46), "", Look.Panel(p.canvas, 11f))
     l.push(TRect(modeCell.x + 16, modeCell.y + 44, 22, 22), "", Look.Dot(p.accent, 11f))
     l.text(TRect(modeCell.x + 50, modeCell.y + 42, 100, 26), "Global", BODY, p.text)
     l.text(TRect(modeCell.x + 50, modeCell.y + 66, 100, 26), "Preset", BODY, p.faint)
-    val ledCell = TRect(panel.x + 2 * 157, panel.y, 157, 107)
+    val ledCell = TRect(panel.x + 2 * colW, panel.y, colW, 107)
     l.text(TRect(ledCell.x + 10, ledCell.y + 6, 137, 28), "TEMPO LED", BODY, p.text)
     l.push(TRect(ledCell.x + 10, ledCell.y + 52, 137, 20), "", Look.Bar(p.canvas, 10f))
     l.push(TRect(ledCell.x + 10, ledCell.y + 52, 64, 20), "", Look.Bar(p.accent, 10f))
-    l.control(TRect(panel.x + 3 * 157, panel.y, 157, 107), "VOLUME", Look.Knob("VOLUME",
+    l.control(TRect(panel.x + 3 * colW, panel.y, colW, 107), "VOLUME", Look.Knob("VOLUME",
         (m.clickVolume * 100).toInt().toString(), "%", p.accent, m.clickVolume.toFloat(),
         false, false, false, false),
         onDrag = { dx, dy -> m.clickVolume = (m.clickVolume + (dx - dy) / 160.0).coerceIn(0.0, 1.0) }, dragLock = true)
-    val muteCell = TRect(panel.x + 4 * 157, panel.y, 157, 107)
+    val muteCell = TRect(panel.x + 4 * colW, panel.y, colW, 107)
     l.control(muteCell, "MUTE", Look.Knob("MUTE", "", null, p.danger, 0f, false, false, false, false, switchCell = true),
         onTap = { m.toggleMetronome() })
 
     // row 2: T/SIGNATURE, SOUND
-    val tsCell = TRect(panel.x, panel.y + 109, 157, 107)
+    val tsCell = TRect(panel.x, panel.y + 109, colW, 107)
     l.text(TRect(tsCell.x + 10, tsCell.y + 6, 137, 28), "T/SIGNATURE", BODY, p.text)
     l.control(TRect(tsCell.x + 10, tsCell.bottom - 48, 137, 36), "Beats", Look.Bar(Color.Transparent, 0f)) {
         m.beats = if (m.beats >= 12) 2 else m.beats + 1
         if (m.metronomePlaying) m.metronome?.update(m.metronomeConfig())
     }
     l.push(TRect(tsCell.x + 10, tsCell.bottom - 48, 137, 36), "", Look.DropdownField("${m.beats}/4"))
-    val soundCell = TRect(panel.x + 157, panel.y + 109, 157, 107)
+    val soundCell = TRect(panel.x + colW, panel.y + 109, colW, 107)
     l.text(TRect(soundCell.x + 10, soundCell.y + 6, 137, 28), "SOUND", BODY, p.text)
     l.control(TRect(soundCell.x + 10, soundCell.bottom - 48, 137, 36), "Sound", Look.Bar(Color.Transparent, 0f)) {
         m.clickSound = (m.clickSound + 1) % ClickTypeCount
@@ -329,7 +332,7 @@ fun buildPresets(m: TetradModel, l: TetradLayout) {
             }
         }
     }
-    l.push(TRect(685, 16, 1, 28), "", Look.Bar(p.divider, 0f))
+    l.push(TRect(RX(115), 16, 1, 28), "", Look.Bar(p.divider, 0f))
     l.control(CLOSE_BUTTON, "Done", Look.IconButton(TIcon.Check, p.panel)) {
         m.navigate(TScreen.GRID)
     }
@@ -360,8 +363,8 @@ fun buildPresets(m: TetradModel, l: TetradLayout) {
             if (current) p.accent else p.text, Align.Center)
     }
 
-    // preset list
-    val list = TRect(393, 60, 399, 412)
+    // preset list — stretches to the right edge of the widened canvas
+    val list = TRect(393, 60, T_WIDTH - 8 - 393, 412)
     val startIdx = m.presetBank * 8
     val page = m.presets.drop(startIdx).take(8)
     if (page.isEmpty()) {
@@ -548,7 +551,7 @@ private fun buildGroupMenu(m: TetradModel, l: TetradLayout, p: TetradPalette) {
 }
 
 private fun buildSettingsPage(m: TetradModel, l: TetradLayout, p: TetradPalette, page: String) {
-    val pane = TRect(8, 60, 784, 411)
+    val pane = TRect(8, 60, T_WIDTH - 16, 411)
     when (page) {
         "Appearance" -> buildAppearance(m, l, p, pane)
         "Master Volume Knob" -> {
@@ -656,7 +659,7 @@ fun buildIo(m: TetradModel, l: TetradLayout) {
     }
 
     // jack panel
-    val jackPanel = TRect(8, 60, 784, 189)
+    val jackPanel = TRect(8, 60, T_WIDTH - 16, 189)
     l.push(jackPanel, "", Look.Panel(p.canvas, 8f))
     drawJack(l, 43, 111, JackKind.Usb, "USB", p, m.usbDeviceName.isNotEmpty())
     drawJack(l, 298, 125, JackKind.Xlr, "OUT 2/R", p, false)
@@ -673,14 +676,15 @@ fun buildIo(m: TetradModel, l: TetradLayout) {
     drawJack(l, 430, 115, JackKind.Jack, "PHONES", p, false)
 
     // parameter card: meters for the active input
-    val card = TRect(8, 257, 784, 215)
+    val card = TRect(8, 257, T_WIDTH - 16, 215)
+    val colW = card.w / 5
     l.push(card, "", Look.Panel(CARD_GREY, 8f))
-    for (c in 1 until 5) l.push(TRect(card.x + c * 157 - 1, card.y + 15, 1, 78), "", Look.Bar(Color(0xFF1C261C), 0f))
+    for (c in 1 until 5) l.push(TRect(card.x + c * colW - 1, card.y + 15, 1, 78), "", Look.Bar(Color(0xFF1C261C), 0f))
     l.push(TRect(card.x, card.y + 107, card.w, 2), "", Look.Bar(p.divider, 0f))
-    for (c in 1 until 5) l.push(TRect(card.x + c * 157 - 1, card.y + 121, 1, 78), "", Look.Bar(Color(0xFF1C261C), 0f))
+    for (c in 1 until 5) l.push(TRect(card.x + c * colW - 1, card.y + 121, 1, 78), "", Look.Bar(Color(0xFF1C261C), 0f))
 
     // meter cell (level from native engine peaks)
-    val meterCell = TRect(card.x, card.y, 157, 107)
+    val meterCell = TRect(card.x, card.y, colW, 107)
     l.text(TRect(meterCell.x + 10, meterCell.y + 6, 137, 28), "IN 1/L", BODY, p.text)
     val dbL = m.peakL
     l.text(TRect(meterCell.x + 10, meterCell.y + 40, 137, 26),
@@ -689,7 +693,7 @@ fun buildIo(m: TetradModel, l: TetradLayout) {
     l.control(TRect(meterCell.x + 8, meterCell.bottom - 28, 141, 16), "Meter",
         Look.Meter(((dbL + 60f) / 60f).coerceIn(0f, 1f), true)) {}
 
-    val meterCell2 = TRect(card.x + 157, card.y, 157, 107)
+    val meterCell2 = TRect(card.x + colW, card.y, colW, 107)
     l.text(TRect(meterCell2.x + 10, meterCell2.y + 6, 137, 28), "OUT 1/L", BODY, p.text)
     val dbR = m.peakR
     l.text(TRect(meterCell2.x + 10, meterCell2.y + 40, 137, 26),
@@ -771,7 +775,7 @@ fun buildMappings(m: TetradModel, l: TetradLayout) {
         m.showToast(if (m.midiEngine.learnArmed.value) "Move a control, then send a CC" else "MIDI learn cancelled")
     }
     val bindings = m.midiEngine.bindings.value
-    val list = TRect(8, 88, 784, 384)
+    val list = TRect(8, 88, T_WIDTH - 16, 384)
     if (bindings.isEmpty()) {
         l.text(list, "No mappings yet — press ADD and move a knob or send a CC.", BODY, p.faint, Align.Center)
         return
