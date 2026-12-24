@@ -12,6 +12,7 @@ import platform.Foundation.NSDate
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSNumber
+import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSString
 import platform.Foundation.NSTimeZone
 import platform.Foundation.NSURL
@@ -25,7 +26,6 @@ import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIDevice
-import platform.UIKit.UIViewController
 import platform.UIKit.UIWindowScene
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
@@ -113,19 +113,18 @@ actual fun setLandscapeLock(enabled: Boolean) {
                  *    release; Info.plist already allows portrait AND both
                  *    landscape sides, and the app delegate gate re-tightens
                  *    the supported set the moment this flag flips. KVC on
-                 *    UIDevice.orientation needs an NSNumber (NSInteger). */
+                 *    UIDevice.orientation needs a boxed NSNumber; writing it
+                 *    fires the orientation-change notification, which makes
+                 *    UIKit re-run the rotation decision immediately against
+                 *    the delegate's new mask — no physical tilt needed. */
                 val target = if (enabled)
                     platform.UIKit.UIInterfaceOrientationLandscapeRight.value
                 else
                     platform.UIKit.UIInterfaceOrientationPortrait.value
                 platform.UIKit.UIDevice.currentDevice.setValue(
-                    NSNumber(value = target), forKey = "orientation",
+                    NSNumber(long = target), forKey = "orientation",
                 )
-                /* 2) ask UIKit to re-run the rotation decision — the delegate
-                 *    now reports the new supported mask, so the interface
-                 *    rotates immediately without waiting for a physical tilt */
-                UIViewController.Companion.attemptRotationToDeviceOrientation()
-                /* 3) iOS 16+: the sanctioned re-evaluation trigger on the
+                /* 2) iOS 16+: the sanctioned re-evaluation trigger on the
                  *    hosted Compose root view controller. systemVersion is a
                  *    plain string — parse the major segment in pure Kotlin
                  *    (NSProcessInfo struct interop varies across SDKs). */
@@ -133,7 +132,6 @@ actual fun setLandscapeLock(enabled: Boolean) {
                     .substringBefore('.').toIntOrNull() ?: 0
                 if (major >= 16) {
                     val scenes = UIApplication.sharedApplication.connectedScenes
-                        .allObjects
                     for (i in 0uL until scenes.count) {
                         (scenes.objectAtIndex(i) as? UIWindowScene)?.let { scene ->
                             scene.windows.firstOrNull { it.isKeyWindow }
