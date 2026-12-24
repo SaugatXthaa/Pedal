@@ -209,20 +209,14 @@ class MetroAppDelegate : UIResponder, UIApplicationDelegateProtocol {
         CrashBox.markStage("suspended")
     }
 
-    /* ── landscape gate (pedalboard ONLY — user request) ──────────────────
-     * UIKit consults this on EVERY rotation attempt. The flag is written by
-     * core/Platform.ios.kt setLandscapeLock() when the pedals view opens /
-     * closes, so the pedalboard holds landscape while every other screen
-     * keeps free portrait+landscape rotation. */
+    /* ── orientation (LANDSCAPE-ONLY since v1.38.3 — user request) ────────
+     * UIKit consults this on EVERY rotation attempt. The app is
+     * landscape-only: the answer is unconditional landscape, matching the
+     * Info.plist (no portrait entries) and the Swift shell's AppDelegate —
+     * so the app opens straight into full landscape on iPhone and iPad and
+     * never rotates to portrait. */
     override fun application(
         application: UIApplication,
         supportedInterfaceOrientationsForWindow: UIWindow?,
-    ): ULong =
-        if (NSUserDefaults.standardUserDefaults.boolForKey(
-                com.scriptura.metropulse.core.LANDSCAPE_LOCK_KEY)
-        ) {
-            platform.UIKit.UIInterfaceOrientationMaskLandscape
-        } else {
-            platform.UIKit.UIInterfaceOrientationMaskAllButUpsideDown
-        }
+    ): ULong = platform.UIKit.UIInterfaceOrientationMaskLandscape
 }

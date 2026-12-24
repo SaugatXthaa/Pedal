@@ -194,7 +194,15 @@ class TetradTexter(private val measurer: androidx.compose.ui.text.TextMeasurer,
             text, style(font), softWrap = true, maxLines = maxLines,
             constraints = Constraints(maxWidth = widthPx)
         )
-        if (cache.size > 600) cache.clear()
+        /* The cache holds the UI's distinct (text, size, weight, width)
+         * combinations. Screens with per-frame-changing strings (tuner cents,
+         * Hz readout, loop head) allocate a handful of new entries per second;
+         * a small cap cleared WHOLESALE every time it filled (the old 600)
+         * threw away every static layout too — measurer re-shaping hundreds
+         * of strings per frame (visible as scroll jank + meter-screen lag).
+         * 4096 entries ≈ a few MB worst case and never thrashes on any
+         * screen. */
+        if (cache.size > 4096) cache.clear()
         cache[key] = fresh
         return fresh
     }

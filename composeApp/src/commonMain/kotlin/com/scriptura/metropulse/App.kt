@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +51,6 @@ import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.exitApp
 import com.scriptura.metropulse.core.isIosDevice
-import com.scriptura.metropulse.core.setLandscapeLock
 import com.scriptura.metropulse.core.BackStack
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.PlatformBackHandler
@@ -228,16 +226,11 @@ fun App() {
         if (!tetradModel.back()) tab = AppTab.DAILY
     }
 
-    /* LANDSCAPE ONLY FOR PEDALS (user request): the Guitar tab IS the pedals
-     * stage (Tetrad, landscape-designed virtual stage) — hold landscape while
-     * it is on screen; every other tab / screen hands the rotation straight
-     * back to the system's auto-rotate policy. Android: requestedOrientation
-     * SENSOR_LANDSCAPE ⇄ UNSPECIFIED; iOS: supportedInterfaceOrientationsFor
-     * reads the same flag from both app entries. */
-    LaunchedEffect(tab, screen) {
-        setLandscapeLock(tab == AppTab.GUITAR && screen == AppScreen.MAIN)
-    }
-    DisposableEffect(Unit) { onDispose { setLandscapeLock(false) } }
+    /* LANDSCAPE-ONLY APP (v1.38.3, user request: "open in full landscape
+     * screen"): orientation is pinned by the platforms themselves — Android
+     * manifest sensorLandscape, iOS Info.plist + both app delegates answer
+     * landscape unconditionally — so no runtime gating here (the v1.38.1
+     * pedals-only gate is gone). */
 
     val theme = scripturaTheme(dark, pal)
 

@@ -22,7 +22,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import com.scriptura.metropulse.audio.MetronomeEngine
 import com.scriptura.metropulse.rig.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
@@ -34,6 +36,9 @@ class TetradRigStack(
     val usb: UsbAudioDriver,
     val midiDriver: MidiControllerDriver,
 )
+
+/** Stage-to-screen transform captured per gesture (see pointerInput below). */
+private class StageTx(val k: Float, val offX: Float, val offY: Float)
 
 @Composable
 fun rememberTetradRigStack(): TetradRigStack = remember {
@@ -75,16 +80,29 @@ fun TetradStage(
      * The stock chain was assigned while no engine existed either, so it is
      * replayed into the fresh engine, then the duplex path opens. USB
      * hot-plug is watched by the ticker (TetradModel.pollUsb) + the driver
-     * bound in TetradModel.init (usbBindEngine). */
+     * bound in TetradModel.init (usbBindEngine).
+     *
+     * The bring-up runs OFF the UI thread (v1.38.3 lag/freeze fix):
+     * startAudio opens the platform audio route — AVAudioSession setActive on
+     * iOS, the oboe stream open on Android — and with a Bluetooth headset
+     * attached that call blocks for hundreds of ms while iOS searches
+     * routes. On the main thread it froze the whole stage the moment the
+     * pedals opened ("too laggy, freezing, pressing anything does nothing").
+     * Meter polling skips ticks until the flag flips, so no engine call ever
+     * races the bring-up. */
+    var engineUp by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        runCatching { stack.engineBridge.create(48000.0, 256) }
-        runCatching { stack.rig.loadPreset(stack.rig.preset.value) }
-        runCatching { stack.engineBridge.startAudio(48000, 128) }
+        withContext(Dispatchers.Default) {
+            runCatching { stack.engineBridge.create(48000.0, 256) }
+            runCatching { stack.rig.loadPreset(stack.rig.preset.value) }
+            runCatching { stack.engineBridge.startAudio(48000, 128) }
+        }
+        engineUp = true
         stack.usb.applyProfile(model.preset.instrument)
     }
     LaunchedEffect(Unit) {
         while (true) {
-            model.pollMeters()
+            if (engineUp) model.pollMeters()
             delay(50)
         }
     }
@@ -104,13 +122,26 @@ fun TetradStage(
         val layout = buildTetradLayout(model)
         var pressedItem by remember { mutableStateOf<TItem?>(null) }
 
-        fun virtual(x: Float, y: Float) = Offset((x - offX) / k, (y - offY) / k)
-        fun virtualDelta(x: Float, y: Float) = Offset(x / k, y / k)
+        /* The gesture handler MUST survive recomposition (v1.38.3 touch fix):
+         * screens with live meters (Tuner, Looper transport, I/O bars, Tempo
+         * beat dots) rebuild this layout ~20×/s, and the old
+         * pointerInput(layout) key cancelled and restarted the gesture
+         * coroutine on EVERY rebuild — every tap was killed ~50 ms in, before
+         * the finger lifted, so "pressing anything does nothing" on exactly
+         * the screens that show live data. The handler now runs ONCE and
+         * reads the CURRENT layout + stage transform via rememberUpdatedState. */
+        val tx = remember(k, offX, offY) { StageTx(k, offX, offY) }
+        val currentLayout by rememberUpdatedState(layout)
+        val currentTx by rememberUpdatedState(tx)
 
-        val gesture = Modifier.pointerInput(layout) {
+        val gesture = Modifier.pointerInput(Unit) {
             val dragSlop = 10f
             val longPressMs = 750L
             awaitEachGesture {
+                val layout = currentLayout
+                val t = currentTx
+                fun virtual(x: Float, y: Float) = Offset((x - t.offX) / t.k, (y - t.offY) / t.k)
+                fun virtualDelta(x: Float, y: Float) = Offset(x / t.k, y / t.k)
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val v0 = virtual(down.position.x, down.position.y)
                 val hit = layout.hit(v0.x, v0.y)
@@ -193,8 +224,10 @@ fun TetradStage(
                     val drag = model.blockDrag
                     model.blockDrag = null
                     if (ref != null && drag != null) {
+                        // hit-test the drop target in the LATEST layout — the
+                        // chain may have re-laid while the block was in flight
                         val vEnd = virtual(down.position.x + totalDx, down.position.y + totalDy)
-                        val target = layout.hit(vEnd.x, vEnd.y)?.tag as? SlotRef
+                        val target = currentLayout.hit(vEnd.x, vEnd.y)?.tag as? SlotRef
                         if (target != null && (target.lane != ref.lane || target.col != ref.col)) {
                             model.moveBlock(ref.lane, ref.col, target.lane, target.col)
                         }

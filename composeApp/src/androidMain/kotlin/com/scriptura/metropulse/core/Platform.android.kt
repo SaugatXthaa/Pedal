@@ -46,10 +46,12 @@ actual fun exitApp() {
 
 actual val isIosDevice: Boolean = false
 
-/** Landscape lock for the pedalboard ONLY (see commonMain Platform.kt).
- *  SENSOR_LANDSCAPE follows the sensor across both landscape sides;
- *  UNSPECIFIED hands the choice back to the system (auto-rotate setting),
- *  which is exactly the "only use landscape for pedals" behavior. */
+/** Landscape lock — THE WHOLE APP runs landscape since v1.38.3 (user
+ *  request: "open in full landscape screen"): the manifest pins MainActivity
+ *  to sensorLandscape and this call keeps the runtime orientation consistent
+ *  no matter which screen is up (the pedals-stage-only gate of v1.38.1
+ *  dropped the launch lock and portrait was back — the regression this
+ *  fixes). The parameter is kept for API compatibility and ignored. */
 actual fun setLandscapeLock(enabled: Boolean) {
     try {
         val ctx = AppContext.get()
@@ -57,10 +59,9 @@ actual fun setLandscapeLock(enabled: Boolean) {
             is android.app.Activity -> ctx
             else -> AppContext.activity()
         } ?: return
-        activity.requestedOrientation = if (enabled)
+        // SENSOR_LANDSCAPE follows the sensor across both landscape sides
+        activity.requestedOrientation =
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        else
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     } catch (_: Exception) {
     }
 }

@@ -31,14 +31,15 @@ expect val isIosDevice: Boolean
  *  programmatic exit, so the confirmation is Android-only UI. */
 expect fun exitApp()
 
-/** Landscape lock — the PEDALBOARD is the ONLY screen that forces landscape
- *  (user request: "only use landscape for pedals"); every other screen keeps
- *  the device's free rotation.
- *  Android: SCREEN_ORIENTATION_SENSOR_LANDSCAPE while enabled, then
- *  SCREEN_ORIENTATION_UNSPECIFIED so the system auto-rotate policy resumes.
- *  iOS: the app delegate (both the pure-Kotlin UIApplicationMain entry and
- *  the Swift shell) answers supportedInterfaceOrientationsFor from a shared
- *  UserDefaults flag; the visible rotation is nudged immediately. */
+/** Landscape lock — the WHOLE APP runs landscape since v1.38.3 (user
+ *  request: "open in full landscape screen"). The parameter is ignored and
+ *  kept only for API compatibility:
+ *  Android: the manifest pins MainActivity to sensorLandscape and this call
+ *  re-asserts it at runtime.
+ *  iOS: landscape-only Info.plist + supportedInterfaceOrientationsFor in
+ *  BOTH app entries (KotlinMain MetroAppDelegate and the Swift shell) answer
+ *  landscape unconditionally; the legacy mp_landscape_lock default is pinned
+ *  true. */
 expect fun setLandscapeLock(enabled: Boolean)
 
 /** System back handling, portable. Android wraps

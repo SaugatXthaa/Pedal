@@ -92,27 +92,25 @@ actual fun requestMicPermission(onResult: (Boolean) -> Unit) {
  *  Android-only UI, so this stays a no-op on iOS. */
 actual fun exitApp() { /* intentionally empty on iOS */ }
 
-/* ── landscape lock (pedalboard ONLY — user request) ────────────────────── */
+/* ── landscape lock (the WHOLE APP — landscape-only since v1.38.3) ──────── */
 
-/** NSUserDefaults key read by BOTH iOS app entries — the pure-Kotlin
- *  UIApplicationMain delegate (KotlinMain.kt MetroAppDelegate) and the Swift
- *  shell's AppDelegate both answer supportedInterfaceOrientationsFor from
- *  this flag, so the pedalboard alone can hold landscape. */
+/** NSUserDefaults key the app entries historically read for the pedals-only
+ *  gate. Since v1.38.3 the app is landscape-ONLY (user request: "open in
+ *  full landscape screen"): both app entries answer landscape
+ *  unconditionally and this key is pinned to true so an OTA-updated old
+ *  build's flag can never flip a device back to portrait. */
 internal const val LANDSCAPE_LOCK_KEY = "mp_landscape_lock"
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun setLandscapeLock(enabled: Boolean) {
     runCatching {
-        /* The flag is the ONLY contract: BOTH iOS app entries read it in
-         * supportedInterfaceOrientationsFor (KotlinMain MetroAppDelegate and
-         * the Swift shell's AppDelegate), so the pedalboard alone holds
-         * landscape while every other screen keeps free rotation.
-         * The immediate "snap" nudge lives in Swift (MetroPulseApp.swift
-         * lockChanged()) — the Kotlin/Native UIKit bindings expose neither
-         * KVC setValue:forKey:, attemptRotationToDeviceOrientation,
-         * requestGeometryUpdate nor setNeedsUpdateOfSupportedInterface
-         * Orientations, so rotation cannot be forced from Kotlin. */
-        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = LANDSCAPE_LOCK_KEY)
+        /* Landscape is the ONLY orientation now — the parameter is kept for
+         * API compatibility and ignored, and the flag is pinned true (the
+         * rotation decision itself lives in the two delegates:
+         * KotlinMain.kt MetroAppDelegate + the Swift shell's AppDelegate,
+         * both returning UIInterfaceOrientationMaskLandscape directly, and
+         * the Info.plist carries no portrait entries at all). */
+        NSUserDefaults.standardUserDefaults.setBool(true, forKey = LANDSCAPE_LOCK_KEY)
     }
 }
 
