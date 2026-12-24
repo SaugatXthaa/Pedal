@@ -11,7 +11,6 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSDate
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
-import platform.Foundation.NSNumber
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSString
 import platform.Foundation.NSTimeZone
@@ -25,8 +24,6 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
-import platform.UIKit.UIDevice
-import platform.UIKit.UIWindowScene
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
@@ -106,42 +103,16 @@ internal const val LANDSCAPE_LOCK_KEY = "mp_landscape_lock"
 @OptIn(ExperimentalForeignApi::class)
 actual fun setLandscapeLock(enabled: Boolean) {
     runCatching {
+        /* The flag is the ONLY contract: BOTH iOS app entries read it in
+         * supportedInterfaceOrientationsFor (KotlinMain MetroAppDelegate and
+         * the Swift shell's AppDelegate), so the pedalboard alone holds
+         * landscape while every other screen keeps free rotation.
+         * The immediate "snap" nudge lives in Swift (MetroPulseApp.swift
+         * lockChanged()) — the Kotlin/Native UIKit bindings expose neither
+         * KVC setValue:forKey:, attemptRotationToDeviceOrientation,
+         * requestGeometryUpdate nor setNeedsUpdateOfSupportedInterface
+         * Orientations, so rotation cannot be forced from Kotlin. */
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = LANDSCAPE_LOCK_KEY)
-        dispatch_async(dispatch_get_main_queue()) {
-            runCatching {
-                /* 1) classic device-orientation nudge — works on every iOS
-                 *    release; Info.plist already allows portrait AND both
-                 *    landscape sides, and the app delegate gate re-tightens
-                 *    the supported set the moment this flag flips. KVC on
-                 *    UIDevice.orientation needs a boxed NSNumber; writing it
-                 *    fires the orientation-change notification, which makes
-                 *    UIKit re-run the rotation decision immediately against
-                 *    the delegate's new mask — no physical tilt needed. */
-                val target = if (enabled)
-                    platform.UIKit.UIInterfaceOrientationLandscapeRight.value
-                else
-                    platform.UIKit.UIInterfaceOrientationPortrait.value
-                platform.UIKit.UIDevice.currentDevice.setValue(
-                    NSNumber(long = target), forKey = "orientation",
-                )
-                /* 2) iOS 16+: the sanctioned re-evaluation trigger on the
-                 *    hosted Compose root view controller. systemVersion is a
-                 *    plain string — parse the major segment in pure Kotlin
-                 *    (NSProcessInfo struct interop varies across SDKs). */
-                val major = UIDevice.currentDevice.systemVersion
-                    .substringBefore('.').toIntOrNull() ?: 0
-                if (major >= 16) {
-                    val scenes = UIApplication.sharedApplication.connectedScenes
-                    for (i in 0uL until scenes.count) {
-                        (scenes.objectAtIndex(i) as? UIWindowScene)?.let { scene ->
-                            scene.windows.firstOrNull { it.isKeyWindow }
-                                ?.rootViewController
-                                ?.setNeedsUpdateOfSupportedInterfaceOrientations()
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
