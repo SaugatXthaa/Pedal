@@ -6,6 +6,10 @@ import ComposeApp
 
 @main
 struct MetroPulseApp: App {
+    // landscape gate — the pedalboard is the ONLY landscape screen; the
+    // flag is written from the shared Kotlin code (setLandscapeLock)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     init() {
         // install the crash black box BEFORE any Compose code runs
         CrashBox.install()
@@ -16,6 +20,21 @@ struct MetroPulseApp: App {
             ComposeRoot()
                 .ignoresSafeArea(.all)
         }
+    }
+}
+
+/* Answers UIKit's orientation query on every rotation attempt: when the
+ * pedalboard is open (Kotlin setLandscapeLock(true)) only landscape is
+ * supported; every other screen keeps free portrait + landscape rotation. */
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        if UserDefaults.standard.bool(forKey: "mp_landscape_lock") {
+            return [.landscapeLeft, .landscapeRight]
+        }
+        return [.portrait, .landscapeLeft, .landscapeRight]
     }
 }
 

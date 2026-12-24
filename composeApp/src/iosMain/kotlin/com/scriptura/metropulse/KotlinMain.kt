@@ -208,4 +208,21 @@ class MetroAppDelegate : UIResponder, UIApplicationDelegateProtocol {
     override fun applicationDidEnterBackground(application: UIApplication) {
         CrashBox.markStage("suspended")
     }
+
+    /* ── landscape gate (pedalboard ONLY — user request) ──────────────────
+     * UIKit consults this on EVERY rotation attempt. The flag is written by
+     * core/Platform.ios.kt setLandscapeLock() when the pedals view opens /
+     * closes, so the pedalboard holds landscape while every other screen
+     * keeps free portrait+landscape rotation. */
+    override fun application(
+        application: UIApplication,
+        supportedInterfaceOrientationsForWindow: UIWindow?,
+    ): ULong =
+        if (NSUserDefaults.standardUserDefaults.boolForKey(
+                com.scriptura.metropulse.core.LANDSCAPE_LOCK_KEY)
+        ) {
+            platform.UIKit.UIInterfaceOrientationMaskLandscape
+        } else {
+            platform.UIKit.UIInterfaceOrientationMaskAllButUpsideDown
+        }
 }

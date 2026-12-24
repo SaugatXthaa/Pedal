@@ -42,5 +42,7 @@ class MetroApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppContext.init(this)
+        // the rig package's file/USB/MIDI accessors share this context handle
+        com.scriptura.metropulse.rig.AppContextHolder.init(this)
     }
 }

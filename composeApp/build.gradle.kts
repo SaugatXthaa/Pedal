@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")   // .rigpack / preset JSON
     id("org.jetbrains.compose")
     id("com.android.application")
 }
@@ -46,6 +47,15 @@ kotlin {
         }
     }
 
+    /* Full Rig native bridge: C ABI over librigdsp (see native-dsp/ios/). */
+    listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach { tgt ->
+        tgt.compilations.getByName("main") {
+            cinterops.create("RigEngineCABI") {
+                defFile = project.file("../native-dsp/ios/RigEngineCABI.def")
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -53,6 +63,8 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+            // Full Rig: .rigpack / preset / catalog JSON (offline, no keys)
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
         }
 
         androidMain.dependencies {
@@ -118,5 +130,17 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // ── Full Rig native DSP core (C++17, RT-safe) ────────────────────
+    externalNativeBuild {
+        cmake {
+            path = file("../native-dsp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    defaultConfig {
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared") } }
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 }

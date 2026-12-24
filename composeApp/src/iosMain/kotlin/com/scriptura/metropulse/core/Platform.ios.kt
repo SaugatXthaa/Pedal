@@ -91,6 +91,51 @@ actual fun requestMicPermission(onResult: (Boolean) -> Unit) {
  *  Android-only UI, so this stays a no-op on iOS. */
 actual fun exitApp() { /* intentionally empty on iOS */ }
 
+/* ── landscape lock (pedalboard ONLY — user request) ────────────────────── */
+
+/** NSUserDefaults key read by BOTH iOS app entries — the pure-Kotlin
+ *  UIApplicationMain delegate (KotlinMain.kt MetroAppDelegate) and the Swift
+ *  shell's AppDelegate both answer supportedInterfaceOrientationsFor from
+ *  this flag, so the pedalboard alone can hold landscape. */
+internal const val LANDSCAPE_LOCK_KEY = "mp_landscape_lock"
+
+actual fun setLandscapeLock(enabled: Boolean) {
+    runCatching {
+        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = LANDSCAPE_LOCK_KEY)
+        dispatch_async(dispatch_get_main_queue()) {
+            runCatching {
+                /* 1) classic device-orientation nudge — works on every iOS
+                 *    release; Info.plist already allows portrait AND both
+                 *    landscape sides, and the app delegate gate re-tightens
+                 *    the supported set the moment this flag flips */
+                val target = if (enabled)
+                    platform.UIKit.UIInterfaceOrientationLandscapeRight.rawValue
+                else
+                    platform.UIKit.UIInterfaceOrientationPortrait.rawValue
+                platform.UIKit.UIDevice.currentDevice.setValue(target, forKey = "orientation")
+                /* 2) ask UIKit to re-run the rotation decision — the delegate
+                 *    now reports the new supported mask, so the interface
+                 *    rotates immediately without waiting for a physical tilt */
+                platform.UIKit.UIViewController.attemptRotationToDeviceOrientation()
+                val os16 = platform.Foundation.NSProcessInfo.processInfo
+                    .operatingSystemVersion.majorVersion >= 16
+                if (os16) {
+                    /* 3) iOS 16+: the sanctioned re-evaluation trigger on the
+                     *    hosted Compose root view controller */
+                    val all = UIApplication.sharedApplication.connectedScenes.allObjects
+                    for (i in 0uL until all.size) {
+                        (all.objectAtIndex(i) as? platform.UIKit.UIWindowScene)?.let { scene ->
+                            scene.windows.firstOrNull { it.isKeyWindow }
+                                ?.rootViewController
+                                ?.setNeedsUpdateOfSupportedInterfaceOrientations()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 actual val isIosDevice: Boolean = true
 
 /** No system back event exists on iOS — the App root's edge-swipe observer

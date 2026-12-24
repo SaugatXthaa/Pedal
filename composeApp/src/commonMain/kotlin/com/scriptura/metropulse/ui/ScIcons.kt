@@ -340,3 +340,21 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     drawArc(c, startAngle = -42f, sweepAngle = 84f, useCenter = false,
         topLeft = Offset(14.6f, 4.6f), size = Size(9.4f, 14.8f), style = scStroke())
 })
+
+/* stompbox — the pedalboard tile (Home Quick Access → Full Rig pedals):
+ * a compact effects-pedal footprint — chassis, two control knobs, LED and
+ * the footswitch the player stomps on */
+@Composable fun ScPedalIcon(m: Modifier, c: Color) = scDraw(m, c, {
+    moveTo(7f, 3.5f); lineTo(17f, 3.5f); lineTo(17f, 20.5f); lineTo(7f, 20.5f); close()
+}, {
+    // two rotary knobs
+    drawCircle(c, 2.1f, Offset(9.9f, 7.2f), style = scStroke())
+    drawCircle(c, 2.1f, Offset(14.1f, 7.2f), style = scStroke())
+    // knob pointers
+    drawLine(c, Offset(9.9f, 5.6f), Offset(9.9f, 7.2f), strokeWidth = 1.6f, cap = StrokeCap.Round)
+    drawLine(c, Offset(14.1f, 5.6f), Offset(14.1f, 7.2f), strokeWidth = 1.6f, cap = StrokeCap.Round)
+    // LED
+    drawCircle(c, 0.9f, Offset(12f, 12.6f))
+    // footswitch
+    drawCircle(c, 2.6f, Offset(12f, 17f), style = scStroke())
+})

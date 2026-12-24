@@ -274,6 +274,7 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
         QuickTile("notes", ne("Notes", "नोटहरू"), Color(0xFFF59E0B)) { m, c -> ScNoteIcon(m, c) },
         QuickTile("chords", ne("Chords Library", "कोर्ड सङ्ग्रह"), Color(0xFFA855F7)) { m, c -> ScGuitarIcon(m, c) },
         QuickTile("metronome", ne("Metronome", "मेट्रोनोम"), Color(0xFF6366F1)) { m, c -> ScClockIcon(m, c) },
+        QuickTile("pedals", ne("Pedals", "पेडलहरू"), Color(0xFF38BDF8)) { m, c -> ScPedalIcon(m, c) },
     )
     // PERF: one parsed bookmarks snapshot per entry — the old code parsed the
     // whole bookmark list TWICE per recomposition (tile count + notes badge)
@@ -305,6 +306,7 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
                                     "notes" -> onOpenTab("notes")
                                     "chords" -> onOpenGuitarTool("chords")
                                     "metronome" -> onOpenGuitarTool("metronome")
+                                    "pedals" -> onOpenGuitarTool("pedals")
                                 }
                             }
                             .padding(14.dp),

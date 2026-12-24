@@ -46,6 +46,25 @@ actual fun exitApp() {
 
 actual val isIosDevice: Boolean = false
 
+/** Landscape lock for the pedalboard ONLY (see commonMain Platform.kt).
+ *  SENSOR_LANDSCAPE follows the sensor across both landscape sides;
+ *  UNSPECIFIED hands the choice back to the system (auto-rotate setting),
+ *  which is exactly the "only use landscape for pedals" behavior. */
+actual fun setLandscapeLock(enabled: Boolean) {
+    try {
+        val ctx = AppContext.get()
+        val activity = when (ctx) {
+            is android.app.Activity -> ctx
+            else -> AppContext.activity()
+        } ?: return
+        activity.requestedOrientation = if (enabled)
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    } catch (_: Exception) {
+    }
+}
+
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
