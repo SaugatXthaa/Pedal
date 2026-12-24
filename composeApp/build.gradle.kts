@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
@@ -82,6 +83,36 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+    }
+}
+
+/* ── iOS .app bundle compose-resources export ────────────────────────
+ * CMP 1.7.x ships iOS Compose resources as plain files: the runtime reader
+ * resolves NSBundle.mainBundle.resourcePath + "/compose-resources/" + path
+ * (ResourceReader.ios.kt), so the .app MUST carry a merged compose-resources/
+ * directory at its bundle root. The stock sync*ComposeResourcesForIos tasks
+ * only run inside Xcode, and the Gradle framework/executable outputs do NOT
+ * contain the resources — so the toolchain-only IPA pipeline
+ * (iosApp/build-ipa.sh / build-kt-ipa.sh) copies from this export. Omitting
+ * it = MissingResourceException at the first font draw (the v1.38.1 crash). */
+val iosMainCompilation = (kotlin.targets.getByName("iosArm64") as KotlinNativeTarget)
+    .compilations.getByName("main")
+val exportIosComposeResources = tasks.register<Sync>("exportIosComposeResources") {
+    group = "build"
+    description = "Merged Compose resources for the iOS .app bundle (compose-resources/)"
+    into(layout.buildDirectory.dir("ios-compose-resources/compose-resources"))
+    /* Source the CMP prepare-task outputs directly: with KGP 2.0.20+ the
+     * compilation's resource sourceDirectories resolve to the KGP aggregate
+     * (module-qualified layout) whose paths do NOT match what the CMP 1.7.x
+     * reader requests — bundle/compose-resources/<relative-path> with NO
+     * module prefix in single-module mode (generateModulePath=false). The
+     * prepare output IS the merged, un-prefixed composeResources root. */
+    iosMainCompilation.allKotlinSourceSets.forEach { ss ->
+        val prepareTask = tasks.named(
+            "prepareComposeResourcesTaskFor${ss.name.replaceFirstChar { it.uppercaseChar() }}"
+        )
+        dependsOn(prepareTask)
+        from(prepareTask.map { it.outputs.files.singleFile })
     }
 }
 

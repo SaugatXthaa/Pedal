@@ -86,6 +86,28 @@ if [ -d "$HERE/Resources/songs" ]; then
   echo "  bundled songbook: $(ls "$APP/songs" | wc -l | tr -d ' ') files, $(du -sh "$APP/songs" | cut -f1)"
 fi
 
+# Compose resources (IBM Plex fonts etc.) — CMP 1.7.x reads them at runtime
+# from NSBundle.mainBundle.resourcePath/compose-resources, i.e. the .app ROOT.
+# K/N executable links do NOT carry them either; CI runs
+# :composeApp:exportIosComposeResources and points COMPOSE_RESOURCES_DIR here.
+# Missing set = MissingResourceException at the first font draw (v1.38.1 crash).
+RES_SRC="${COMPOSE_RESOURCES_DIR:-}"
+if [ -z "$RES_SRC" ] || [ ! -d "$RES_SRC" ]; then
+  echo "!! COMPOSE_RESOURCES_DIR is not set or missing: '$RES_SRC'" >&2
+  echo "   run :composeApp:exportIosComposeResources before packaging — without" >&2
+  echo "   the merged compose-resources/ dir in the .app bundle the app CRASHES" >&2
+  echo "   on the first Compose font draw (Tetrad IBM Plex fonts)." >&2
+  exit 1
+fi
+cp -R "$RES_SRC" "$APP/compose-resources"
+if [ ! -f "$APP/compose-resources/font/ibm_plex_sans_regular.ttf" ]; then
+  echo "!! compose-resources/font/ibm_plex_sans_regular.ttf missing after copy" >&2
+  echo "   export is incomplete — refusing to ship a resource-less IPA:" >&2
+  ls -R "$APP/compose-resources" >&2 | head -40 || true
+  exit 1
+fi
+echo "  compose-resources: $(du -sh "$APP/compose-resources" | cut -f1), $(find "$APP/compose-resources" -type f | wc -l | tr -d ' ') files, fonts: $(ls "$APP/compose-resources/font" | wc -l | tr -d ' ')"
+
 if [ "$ADHOC" = "1" ]; then
   echo "▸ ad-hoc signing (simulator/sideload fallback)"
   codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || codesign --force --sign - "$APP"

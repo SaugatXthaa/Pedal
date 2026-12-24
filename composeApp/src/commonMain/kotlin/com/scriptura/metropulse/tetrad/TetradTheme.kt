@@ -5,6 +5,11 @@
 package com.scriptura.metropulse.tetrad
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Font
@@ -145,18 +150,46 @@ object BlockHue {
 
 /* ── Fonts: IBM Plex Sans, the stock ZenUI family (vendored OFL) ──── */
 object TetradFonts {
-    var family: FontFamily = FontFamily.SansSerif
+    /* State so the probe flip (Sans → Plex) invalidates whatever read it in
+     * composition/draw — stale Sans frames self-correct the next frame. */
+    val family = mutableStateOf<FontFamily>(FontFamily.SansSerif)
+    /* bumped ONCE per actual family switch — TetradTexter keys its layout
+     * cache on it, without per-recomposition identity churn */
+    var generation: Int = 0
+        private set
+
+    internal fun onFamilySwitched() {
+        generation++
+    }
 }
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
 fun rememberTetradFontFamily() {
-    val family = FontFamily(
-        Font(Res.font.ibm_plex_sans_regular, FontWeight.Normal),
-        Font(Res.font.ibm_plex_sans_medium, FontWeight.Medium),
-        Font(Res.font.ibm_plex_sans_bold, FontWeight.Bold),
-    )
-    TetradFonts.family = family
+    /* iOS loads font bytes synchronously during composition (runBlocking in
+     * ResourceState.blocking) and composable calls can't sit inside
+     * try/catch/remember-lambdas. So probe ONE font resource first — suspend,
+     * catchable — and build the Plex family directly in composition only when
+     * it succeeded. A missing/incomplete compose-resources set (bad IPA
+     * packaging, container-host extraction quirks) now degrades to the system
+     * sans family instead of crashing the whole app (the v1.38.1
+     * MissingResourceException startup crash). */
+    var plexReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        plexReady = runCatching {
+            Res.readBytes("font/ibm_plex_sans_regular.ttf").isNotEmpty()
+        }.getOrDefault(false)
+    }
+    var published by remember { mutableStateOf(false) }
+    if (published != plexReady) {
+        published = plexReady
+        TetradFonts.family.value = if (plexReady) FontFamily(
+            Font(Res.font.ibm_plex_sans_regular, FontWeight.Normal),
+            Font(Res.font.ibm_plex_sans_medium, FontWeight.Medium),
+            Font(Res.font.ibm_plex_sans_bold, FontWeight.Bold),
+        ) else FontFamily.SansSerif
+        TetradFonts.onFamilySwitched()
+    }
 }
 
 /* ── Stock size/weight pairs (tokens §3) ──────────────────────────── */

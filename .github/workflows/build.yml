@@ -139,7 +139,10 @@ jobs:
         # the native compile runs in the Kotlin daemon with its OWN generous
         # heap (the stock 4g Gradle daemon heap OOMed once the app grew past
         # v1.20); parallelTasks=false keeps the peak single-compile memory low
-        run: gradle :composeApp:linkReleaseFrameworkIosArm64 -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+        # exportIosComposeResources: the merged compose-resources/ dir the .app
+        # bundle must carry (CMP 1.7.x reads fonts etc. from the bundle root —
+        # framework outputs do NOT contain them; v1.38.1 crashed without it)
+        run: gradle :composeApp:linkReleaseFrameworkIosArm64 :composeApp:exportIosComposeResources -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
 
       # ── Fully signed IPA ────────────────────────────────────────────────
       # Set these repository secrets to get MetroPulse-<version>-signed.ipa that
@@ -195,6 +198,8 @@ jobs:
           echo "Imported identity: $IDENTITY"
 
       - name: Pack unsigned IPA (virgin — zero pre-existing signatures)
+        env:
+          COMPOSE_RESOURCES_DIR: composeApp/build/ios-compose-resources/compose-resources
         run: |
           chmod +x iosApp/build-ipa.sh
           ./iosApp/build-ipa.sh \
@@ -203,6 +208,8 @@ jobs:
             --virgin
 
       - name: Pack ad-hoc IPA (fallback for signers that need an existing blob)
+        env:
+          COMPOSE_RESOURCES_DIR: composeApp/build/ios-compose-resources/compose-resources
         run: |
           ./iosApp/build-ipa.sh \
             composeApp/build/bin/iosArm64/releaseFramework \
@@ -210,6 +217,8 @@ jobs:
 
       - name: Pack fully signed IPA
         if: steps.signcheck.outputs.available == 'true'
+        env:
+          COMPOSE_RESOURCES_DIR: composeApp/build/ios-compose-resources/compose-resources
         run: |
           ./iosApp/build-ipa.sh \
             composeApp/build/bin/iosArm64/releaseFramework \
@@ -224,9 +233,11 @@ jobs:
       # pure-Kotlin UIApplicationMain entry — no Swift, no Xcode, no embedded
       # framework, nothing left for a signing tool to corrupt.
       - name: Build Kotlin/Native executable (framework-free variant)
-        run: gradle :composeApp:linkReleaseExecutableIosArm64 -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+        run: gradle :composeApp:linkReleaseExecutableIosArm64 :composeApp:exportIosComposeResources -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
 
       - name: Pack framework-free kt IPA (single binary)
+        env:
+          COMPOSE_RESOURCES_DIR: composeApp/build/ios-compose-resources/compose-resources
         run: |
           chmod +x iosApp/build-kt-ipa.sh
           EXE=$(find composeApp/build/bin/iosArm64/releaseExecutable -maxdepth 1 -type f | head -1)

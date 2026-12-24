@@ -178,14 +178,16 @@ class TetradTexter(private val measurer: androidx.compose.ui.text.TextMeasurer,
     private val cache = HashMap<String, TextLayoutResult>()
 
     private fun style(font: TetradFont) = TextStyle(
-        fontFamily = TetradFonts.family,
+        fontFamily = TetradFonts.family.value,
         fontSize = (font.size * spPerPx).sp,
         fontWeight = font.weight,
     )
 
 
     fun layout(text: String, font: TetradFont, maxLines: Int = Int.MAX_VALUE, widthPx: Int = 1600): TextLayoutResult {
-        val key = "$text|${font.size}|${font.weight}|$maxLines|$widthPx"
+        // generation in the key: when the probe flips Sans → Plex the cached
+        // Sans layouts must NOT survive (stale glyph widths forever)
+        val key = "$text|${font.size}|${font.weight}|$maxLines|$widthPx|${TetradFonts.generation}"
         val cached = cache[key]
         if (cached != null) return cached
         val fresh = measurer.measure(
