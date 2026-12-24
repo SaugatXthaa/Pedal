@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import com.scriptura.metropulse.core.CrashBox
 import com.scriptura.metropulse.core.epochMillis
 import com.scriptura.metropulse.core.exitApp
 import com.scriptura.metropulse.core.isIosDevice
+import com.scriptura.metropulse.core.setLandscapeLock
 import com.scriptura.metropulse.core.BackStack
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.PlatformBackHandler
@@ -225,9 +227,17 @@ fun App() {
     ScBackHandler(enabled = tab == AppTab.GUITAR) {
         if (!tetradModel.back()) tab = AppTab.DAILY
     }
-    /* the Tetrad stage handles its own back stack first (modals → chain
-     * selection → screen stack); when it is at the Grid the system back
-     * leaves the stage for Home */
+
+    /* LANDSCAPE ONLY FOR PEDALS (user request): the Guitar tab IS the pedals
+     * stage (Tetrad, landscape-designed virtual stage) — hold landscape while
+     * it is on screen; every other tab / screen hands the rotation straight
+     * back to the system's auto-rotate policy. Android: requestedOrientation
+     * SENSOR_LANDSCAPE ⇄ UNSPECIFIED; iOS: supportedInterfaceOrientationsFor
+     * reads the same flag from both app entries. */
+    LaunchedEffect(tab, screen) {
+        setLandscapeLock(tab == AppTab.GUITAR && screen == AppScreen.MAIN)
+    }
+    DisposableEffect(Unit) { onDispose { setLandscapeLock(false) } }
 
     val theme = scripturaTheme(dark, pal)
 

@@ -68,8 +68,17 @@ fun TetradStage(
     val spPerPx = remember(densityPx, fontScaleF) { 1f / (densityPx * fontScaleF) }
     val texter = remember(textMeasurer, spPerPx) { TetradTexter(textMeasurer, spPerPx) }
 
-    /* engine lifecycle: duplex audio on; USB hot-plug watched by the ticker */
+    /* engine lifecycle: BUILD the native engine first — startAudio (and every
+     * assign/set call) is a no-op until rig_create() has produced a handle.
+     * The old stage started audio on a null handle, so the pedals existed on
+     * screen but the engine never ran — the "pedals are missing" report.
+     * The stock chain was assigned while no engine existed either, so it is
+     * replayed into the fresh engine, then the duplex path opens. USB
+     * hot-plug is watched by the ticker (TetradModel.pollUsb) + the driver
+     * bound in TetradModel.init (usbBindEngine). */
     LaunchedEffect(Unit) {
+        runCatching { stack.engineBridge.create(48000.0, 256) }
+        runCatching { stack.rig.loadPreset(stack.rig.preset.value) }
         runCatching { stack.engineBridge.startAudio(48000, 128) }
         stack.usb.applyProfile(model.preset.instrument)
     }
