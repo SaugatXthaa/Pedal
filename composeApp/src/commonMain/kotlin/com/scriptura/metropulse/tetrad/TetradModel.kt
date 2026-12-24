@@ -124,6 +124,8 @@ class TetradModel(
     /* scroll offsets (persist per list while the UI lives) */
     var pickerCatScroll by mutableStateOf(0f)
     var pickerModelScroll by mutableStateOf(0f)
+    var pickerRailScroll by mutableStateOf(0f)
+    var mainMenuScroll by mutableStateOf(0f)
     var presetsSidebarScroll by mutableStateOf(0f)
     var presetsListScroll by mutableStateOf(0f)
     var settingsMenuScroll by mutableStateOf(0f)
@@ -265,6 +267,7 @@ class TetradModel(
 
     fun closeEditor() {
         selectedSlot = null
+        rowMenu = null
         rig.selectSlot(null, null)
     }
 

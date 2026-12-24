@@ -6,25 +6,49 @@ package com.scriptura.metropulse.tetrad
 import androidx.compose.ui.graphics.Color
 
 /* ── ⋮ main menu (overlay.rs) ──────────────────────────────────────── */
-val MAIN_MENU_RECT = TRect(472, 16, 270, 420)
+/* v1.39.1 — "all features, options … not showing … going out of display":
+ * the old fixed 472×16 270×420 panel stacked 2 headers + 11 rows of 60 px
+ * = 748 px of content on a 480-px canvas — the bottom five rows (Delete,
+ * Capture, Modes, Tempo, SETTINGS) were drawn past the bottom edge and
+ * could never be tapped. The menu is now right-anchored, compacted and
+ * SCROLLABLE: every row is on-screen and reachable on any canvas height. */
+val MAIN_MENU_W = 288
+val MAIN_MENU_RECT get() = TRect(RX(MAIN_MENU_W + 12), 12, MAIN_MENU_W, T_HEIGHT - 24)
+private const val MENU_HEADER_H = 38
+private const val MENU_ROW_H = 52
+
+private fun menuContentHeight(rows: Int, headers: Int): Int =
+    headers * MENU_HEADER_H + rows * MENU_ROW_H + 16
 
 fun buildMainMenu(m: TetradModel, l: TetradLayout) {
     val p = m.palette
-    l.popover(MAIN_MENU_RECT)
-    l.push(MAIN_MENU_RECT, "", Look.Panel(p.canvas, 8f))
-    var y = MAIN_MENU_RECT.y + 8
+    val panel = MAIN_MENU_RECT
+    val contentH = menuContentHeight(rows = 11, headers = 2)
+    val viewport = panel.inset(0, 8)
+    l.popover(panel)
+    l.push(panel, "", Look.Panel(p.canvas, 8f))
+    l.scrollers.add(TScroller(viewport) { dy ->
+        m.mainMenuScroll = (m.mainMenuScroll + dy)
+            .coerceIn(0f, (contentH - viewport.h).toFloat().coerceAtLeast(0f))
+    })
+    var y = panel.y + 8 - m.mainMenuScroll.toInt()
 
     fun header(caption: String) {
-        l.text(TRect(MAIN_MENU_RECT.x + 16, y + 12, MAIN_MENU_RECT.w - 32, 22), caption, CAPTION, p.muted)
-        y += 44
+        val r = TRect(panel.x + 16, y, panel.w - 32, MENU_HEADER_H)
+        val c = r.intersect(viewport)
+        if (c != null)
+            l.text(TRect(c.x, c.y + 10, c.w, 20), caption, CAPTION, p.muted)
+        y += MENU_HEADER_H
     }
     fun row(label: String, icon: TIcon, enabled: Boolean = true, onTap: (() -> Unit)? = null) {
-        val r = TRect(MAIN_MENU_RECT.x, y, MAIN_MENU_RECT.w, 60)
-        l.control(r, label, Look.ListRow(icon, "", false, false, false, MEDIUM), enabled = enabled, onTap = {
-            m.mainMenu = false
-            onTap?.invoke()
-        })
-        y += 60
+        val r = TRect(panel.x, y, panel.w, MENU_ROW_H)
+        val c = r.intersect(viewport)
+        if (c != null)
+            l.control(c, label, Look.ListRow(icon, "", false, false, false, MEDIUM), enabled = enabled, onTap = {
+                m.mainMenu = false
+                onTap?.invoke()
+            })
+        y += MENU_ROW_H
     }
 
     header("FILE")

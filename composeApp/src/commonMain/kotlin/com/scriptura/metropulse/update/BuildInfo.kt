@@ -5,7 +5,7 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    const val VERSION_NAME = "1.39.0"
+    const val VERSION_NAME = "1.39.1"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,

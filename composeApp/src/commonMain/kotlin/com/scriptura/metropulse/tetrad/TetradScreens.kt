@@ -9,7 +9,16 @@ import com.scriptura.metropulse.rig.*
 /* grid geometry (grid.rs constants) */
 val ROW_Y = intArrayOf(8, 102, 196, 290)
 const val ROW_HEIGHT = 86
-val SLOT_X = intArrayOf(66, 152, 236, 322, 408, 494, 580, 666)
+/* v1.39.1: the 8 chain slots stretch between the in/out ports — the old
+   fixed 66..666 column table left a dead strip of canvas between the last
+   slot and the right-hand port whenever the stage widened past 800.
+   pitch = (T_WIDTH - 58 - 66 - SLOT) / 7 reproduces the classic 800-canvas
+   columns within a pixel (86 px pitch) and grows with the canvas. */
+val SLOT_X: IntArray
+    get() {
+        val pitch = (T_WIDTH - 58 - 66 - SLOT).toFloat() / 7f
+        return IntArray(8) { i -> 66 + (i * pitch).toInt() }
+    }
 const val SLOT = 70
 const val PORT_LEFT_X = 8
 /* right port hugs the RIGHT edge of the (possibly widened) canvas */
@@ -52,6 +61,7 @@ private fun buildGridHeader(m: TetradModel, l: TetradLayout, p: TetradPalette) {
     /* ── header icon buttons (44×44 at y 2): undo, scenes, save, menu ──
        right-anchored so the widened canvas keeps them flush right */
     l.control(TRect(RX(57), 2, 44, 44), "Menu", Look.IconButton(TIcon.More, p.surface)) {
+        m.mainMenuScroll = 0f
         m.mainMenu = true
     }
     l.control(TRect(RX(107), 2, 44, 44), "Save", Look.IconButton(TIcon.Save, p.surface)) {
@@ -439,25 +449,40 @@ fun buildPicker(m: TetradModel, l: TetradLayout) {
         }
     } else {
         // step 2: rail + models
-        l.push(TRect(0, 0, RAIL_W, T_HEIGHT), "", Look.Bar(p.surface, 0f))
+        // v1.39.1 — "all models are not showing": the rail stacked 9 categories
+        // × 78 px = 702 px on a 480-px canvas with NO scroller — the bottom
+        // three categories (Reverb tail, Pitch/Synth, Utility) were drawn past
+        // the bottom edge and could never be opened. The rail now scrolls,
+        // same mechanism as the category drawer in step 1.
+        val rail = TRect(0, 0, RAIL_W, T_HEIGHT)
+        l.push(rail, "", Look.Bar(p.surface, 0f))
         val categories = RigCategoryGroup.PICKER_ORDER
-        var ry = 6
+        val railContentH = categories.size * 78 + 12
+        val railViewport = TRect(0, 0, RAIL_W, T_HEIGHT)
+        l.scrollers.add(TScroller(railViewport) { dy ->
+            m.pickerRailScroll = (m.pickerRailScroll + dy)
+                .coerceIn(0f, (railContentH - T_HEIGHT).toFloat().coerceAtLeast(0f))
+        })
+        var ry = 6 - m.pickerRailScroll.toInt()
         for (cat in categories) {
             val rowH = 78
             val row = TRect(0, ry, RAIL_W, rowH)
-            val active = cat == m.pickerCategory && !m.searchMode
-            if (active) l.push(row, "", Look.Bar(p.canvas.mix(p.panel, 55), 0f))
-            l.push(TRect(row.x + 18, row.y + 7, 64, 64), "", Look.Panel(Color(cat.colorHex), 10f))
-            l.push(TRect(row.x + 18, row.y + 7, 64, 64), "", Look.Glyph(blockIconForCategory(cat), 40, p.text))
-            l.control(row, cat.name, Look.Bar(Color.Transparent, 0f)) {
-                m.pickerCategory = cat
-                m.searchMode = false
-                m.pickerModelScroll = 0f
+            if (row.intersect(railViewport) != null) {
+                val active = cat == m.pickerCategory && !m.searchMode
+                if (active) l.push(row, "", Look.Bar(p.canvas.mix(p.panel, 55), 0f))
+                l.push(TRect(row.x + 18, row.y + 7, 64, 64), "", Look.Panel(Color(cat.colorHex), 10f))
+                l.push(TRect(row.x + 18, row.y + 7, 64, 64), "", Look.Glyph(blockIconForCategory(cat), 40, p.text))
+                l.control(row, cat.name, Look.Bar(Color.Transparent, 0f)) {
+                    m.pickerCategory = cat
+                    m.searchMode = false
+                    m.pickerModelScroll = 0f
+                }
             }
             ry += rowH
         }
-        // device list (scrollable)
-        val list = TRect(104, 60, 296, 420)
+        // device list (scrollable) — full canvas height (was a fixed 420 that
+        // stranded the bottom of taller canvases)
+        val list = TRect(104, 60, 296, T_HEIGHT - 60)
         l.push(list, "", Look.Bar(p.panel, 0f))
         val title = if (m.searchMode) "SEARCH" else categoryName(m.pickerCategory!!)
         l.push(TRect(104, 8, 236, 44), title, Look.Panel(p.panel, 8f))

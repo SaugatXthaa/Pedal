@@ -33,32 +33,36 @@ fun buildTuner(m: TetradModel, l: TetradLayout) {
     val cents = note?.second ?: 0f
     val inTune = note != null && abs(cents) < 2f
 
+    /* v1.39.1: the detection line / ball / labels were hard-coded around
+       x=400 of the classic 800 canvas — on a widened stage the scale sat
+       left of centre. Everything now derives from the canvas centre. */
+    val cx = T_WIDTH / 2
     l.text(TRect(25, 76, 100, 30), "-50", LARGE, p.muted)
-    l.text(TRect(672, 76, 100, 30), "+50", LARGE, p.muted, Align.Right)
+    l.text(TRect(RX(125), 76, 100, 30), "+50", LARGE, p.muted, Align.Right)
     // detection line
-    l.push(TRect(26, 188, 748, 2), "", Look.Bar(p.text, 0f))
-    l.push(TRect(400 - 41, 189 - 41, 82, 82), "", Look.Dot(p.text, 41f))
-    l.push(TRect(400 - 39, 189 - 39, 78, 78), "", Look.Dot(p.canvas, 39f))
+    l.push(TRect(26, 188, T_WIDTH - 52, 2), "", Look.Bar(p.text, 0f))
+    l.push(TRect(cx - 41, 189 - 41, 82, 82), "", Look.Dot(p.text, 41f))
+    l.push(TRect(cx - 39, 189 - 39, 78, 78), "", Look.Dot(p.canvas, 39f))
     // ball
     if (note != null) {
-        val bx = ((cents + 50f) / 100f * 736f) + 32f
+        val bx = ((cents + 50f) / 100f * (T_WIDTH - 64)) + 32f
         l.push(TRect(bx.toInt() - 30, 189 - 30, 60, 60), "",
             Look.Dot(if (inTune) TUNER_IN else p.danger, 30f))
     }
     // cents + chevrons
-    l.text(TRect(250, 66, 300, 50), if (note == null) "" else signedString(cents, 1),
+    l.text(TRect(cx - 150, 66, 300, 50), if (note == null) "" else signedString(cents, 1),
         TetradFont(40, androidx.compose.ui.text.font.FontWeight.Normal), if (inTune) p.accent else p.text, Align.Center)
     val chevColor = if (note == null) p.muted else if (inTune) p.accent else (if (cents > 0) p.danger else p.muted)
-    l.text(TRect(195, 62, 30, 50), ">", TetradFont(40, androidx.compose.ui.text.font.FontWeight.Normal), chevColor, Align.Center)
-    l.text(TRect(573, 62, 30, 50), "<", TetradFont(40, androidx.compose.ui.text.font.FontWeight.Normal),
+    l.text(TRect(cx - 205, 62, 30, 50), ">", TetradFont(40, androidx.compose.ui.text.font.FontWeight.Normal), chevColor, Align.Center)
+    l.text(TRect(cx + 173, 62, 30, 50), "<", TetradFont(40, androidx.compose.ui.text.font.FontWeight.Normal),
         if (note == null) p.muted else if (inTune) p.accent else (if (cents < 0) p.danger else p.muted), Align.Center)
     // note names
     l.text(TRect(25, 270, 250, 50), prevNote(note?.first), TetradFont(32, androidx.compose.ui.text.font.FontWeight.Normal), p.muted, Align.Left)
-    l.text(TRect(525, 270, 250, 50), nextNote(note?.first), TetradFont(32, androidx.compose.ui.text.font.FontWeight.Normal), p.muted, Align.Right)
-    l.text(TRect(250, 255, 300, 90), note?.first?.split("/")?.first() ?: "-",
+    l.text(TRect(RX(275), 270, 250, 50), nextNote(note?.first), TetradFont(32, androidx.compose.ui.text.font.FontWeight.Normal), p.muted, Align.Right)
+    l.text(TRect(cx - 150, 255, 300, 90), note?.first?.split("/")?.first() ?: "-",
         TetradFont(70, androidx.compose.ui.text.font.FontWeight.Normal),
         if (note == null) p.faint else p.text, Align.Center)
-    l.text(TRect(250, 345, 300, 26), if (note != null && m.pitchHz > 0) decString(m.pitchHz, 1) + " Hz" else "",
+    l.text(TRect(cx - 150, 345, 300, 26), if (note != null && m.pitchHz > 0) decString(m.pitchHz, 1) + " Hz" else "",
         BODY, p.muted, Align.Center)
 
     // settings panel — full width, 5 columns stretch across it
@@ -164,23 +168,24 @@ fun buildLooper(m: TetradModel, l: TetradLayout) {
         l.text(TRect(16, 62, 500, 26), stateLine, BODY, stateColor)
     }
     val available = m.loopSeconds.value
-    l.text(TRect(560, 62, 216, 26), "AVAILABLE " + mmss(available),
+    l.text(TRect(RX(224), 62, 216, 26), "AVAILABLE " + mmss(available),
         BODY, p.muted, Align.Right)
     l.text(TRect(16, 101, 500, 26), "USE ^ TO CLOSE THE LOOPER VIEW", BODY, p.muted)
     val head = m.loopHead
-    l.text(TRect(560, 192, 216, 28), "LOOP " + mmss(head),
+    l.text(TRect(RX(224), 192, 216, 28), "LOOP " + mmss(head),
         MEDIUM_BOLD, stateColor, Align.Right)
     if (available > 0.5 && transport != LiveRigTransport.STOPPED) {
-        l.control(TRect(24, 232, 752, 14), "Loop", Look.Progress((head / available).toFloat().coerceIn(0f, 1f), p.warning)) {}
+        l.control(TRect(24, 232, T_WIDTH - 48, 14), "Loop", Look.Progress((head / available).toFloat().coerceIn(0f, 1f), p.warning)) {}
     }
 
-    // 4×2 action tiles
+    // 4×2 action tiles — stretch across the full (widened) canvas
     val titles = listOf("DUPLICATE", "ONE SHOT", "HALF SPEED", "PUNCH IN", "OVERDUB", "PLAY", "REVERSE", "UNDO")
     val letters = "ABCDEFGH"
+    val tileW = (T_WIDTH - 16 - 3 * 8) / 4
     for (i in 0 until 8) {
-        val tx = 8 + (i % 4) * 198
+        val tx = 8 + (i % 4) * (tileW + 8)
         val ty = 276 + (i / 4) * 102
-        val tile = TRect(tx, ty, 190, 94)
+        val tile = TRect(tx, ty, tileW, 94)
         val active = when (i) {
             2 -> m.loopHalf
             4 -> transport == LiveRigTransport.OVERDUB
@@ -230,19 +235,21 @@ fun buildTempo(m: TetradModel, l: TetradLayout) {
     l.push(TRect((stepX + 100f).toInt(), (24f).toInt(), 16, 16), "", Look.Glyph(TIcon.StepForward, 16, p.text))
     l.push(TRect(RX(116), 14, 1, 32), "", Look.Bar(p.muted, 0f))
 
-    // BPM
-    l.control(TRect(240, 38, 320, 88), "BPM", Look.Bar(Color.Transparent, 0f)) {
+    /* v1.39.1: BPM readout + beat dots derive from the canvas centre instead
+       of the classic fixed x=400 (they sat left-of-centre on wide stages) */
+    val cx = T_WIDTH / 2
+    l.control(TRect(cx - 160, 38, 320, 88), "BPM", Look.Bar(Color.Transparent, 0f)) {
         m.toggleMetronome()
     }
-    l.text(TRect(240, 38, 320, 88), m.bpm.toString(),
+    l.text(TRect(cx - 160, 38, 320, 88), m.bpm.toString(),
         TetradFont(96, androidx.compose.ui.text.font.FontWeight.Normal),
         if (m.metronomePlaying) p.danger else p.accent, Align.Center)
-    l.text(TRect(200, 128, 400, 26), "BPM = QUARTERS", BODY,
+    l.text(TRect(cx - 200, 128, 400, 26), "BPM = QUARTERS", BODY,
         if (m.metronomePlaying) p.danger else p.muted, Align.Center)
 
     // beat dots
     val spacing = minOf(640f / m.beats, 128f)
-    val firstX = 400f - spacing * (m.beats - 1) / 2f
+    val firstX = cx - spacing * (m.beats - 1) / 2f
     for (b in 0 until m.beats) {
         val x = firstX + b * spacing
         val lit = m.metronomePlaying && m.beatDots == b
@@ -337,29 +344,45 @@ fun buildPresets(m: TetradModel, l: TetradLayout) {
         m.navigate(TScreen.GRID)
     }
 
-    // sidebar
+    // sidebar — v1.39.1: 4 fixed rows + divider + one row PER BANK overflowed
+    // the 412-px panel already with the default 32-slot grid (514 px of
+    // content); the bottom bank rows were cut off screen. The sidebar and the
+    // bank grid now both scroll.
     val sidebar = TRect(8, 60, 256, 412)
     l.push(sidebar, "", Look.Bar(p.surface, 0f))
-    var y = sidebar.y
-    val rows = mutableListOf<Triple<String, TIcon, (() -> Unit)?>>()
-    rows.add(Triple("Downloads", TIcon.Download) { m.showToast("Offline build — downloads arrive with cloud") })
-    rows.add(Triple("Cloud Presets", TIcon.Cloud) { m.showToast("Offline build — sign in on the unit for cloud") })
-    rows.add(Triple("My Presets", TIcon.Folder) { null })
-    rows.add(Triple("Factory", TIcon.Star) { null })
-    sidebarRows(m, l, p, sidebar, rows, y)
+    val rows = listOf<Triple<String, TIcon, (() -> Unit)?>>(
+        Triple("Downloads", TIcon.Download) { m.showToast("Offline build — downloads arrive with cloud") },
+        Triple("Cloud Presets", TIcon.Cloud) { m.showToast("Offline build — sign in on the unit for cloud") },
+        Triple("My Presets", TIcon.Folder) { null },
+        Triple("Factory", TIcon.Star) { null },
+    )
+    val bankCountSidebar = ((m.presets.size + 7) / 8).coerceAtLeast(1)
+    val sidebarContentH = rows.size * 60 + 34 + bankCountSidebar * 60
+    l.scrollers.add(TScroller(sidebar) { dy ->
+        m.presetsSidebarScroll = (m.presetsSidebarScroll + dy)
+            .coerceIn(0f, (sidebarContentH - sidebar.h).toFloat().coerceAtLeast(0f))
+    })
+    sidebarRows(m, l, p, sidebar, rows, sidebar.y - m.presetsSidebarScroll.toInt())
 
-    // bank grid (page numbers)
+    // bank grid (page numbers) — scrollable for the same reason
     val banks = TRect(272, 60, 112, 412)
     val bankCount = ((m.presets.size + 7) / 8).coerceAtLeast(1)
+    val banksContentH = 8 + ((bankCount + 1) / 2) * 60 + 8
+    l.scrollers.add(TScroller(banks) { dy ->
+        m.presetsListScroll = (m.presetsListScroll + dy)
+            .coerceIn(0f, (banksContentH - banks.h).toFloat().coerceAtLeast(0f))
+    })
     for (b in 0 until bankCount) {
         val bx = banks.x + (b % 2) * 60
-        val by = banks.y + 8 + (b / 2) * 60
+        val by = banks.y + 8 + (b / 2) * 60 - m.presetsListScroll.toInt()
         val rect = TRect(bx, by, BANK_SIZE, BANK_SIZE)
+        val c = rect.intersect(banks)
+        if (c == null) continue
         val current = b == m.presetBank
-        l.control(rect, "${b + 1}", Look.Bar(if (current) Color.Transparent else p.panel, 8f)) {
+        l.control(c, "${b + 1}", Look.Bar(if (current) Color.Transparent else p.panel, 8f)) {
             m.presetBank = b
         }
-        l.text(rect, "${b + 1}", if (current) TetradFont(20, androidx.compose.ui.text.font.FontWeight.Normal) else BODY,
+        l.text(c, "${b + 1}", if (current) TetradFont(20, androidx.compose.ui.text.font.FontWeight.Normal) else BODY,
             if (current) p.accent else p.text, Align.Center)
     }
 
@@ -385,7 +408,6 @@ fun buildPresets(m: TetradModel, l: TetradLayout) {
         }
         ly += PRESET_ROW
     }
-    if (m.rowMenu != null && m.rowMenu!!.first >= 0) buildRowMenu(m, l, p)
 }
 
 private fun sidebarRows(m: TetradModel, l: TetradLayout, p: TetradPalette,
@@ -393,28 +415,86 @@ private fun sidebarRows(m: TetradModel, l: TetradLayout, p: TetradPalette,
     var y = startY
     for ((label, iconT, action) in rows) {
         val row = TRect(sidebar.x, y, sidebar.w, 60)
-        l.control(row, label, Look.ListRow(iconT, "", false, false, false, BODY)) { action?.invoke() }
+        val c = row.intersect(sidebar)
+        if (c != null)
+            l.control(c, label, Look.ListRow(iconT, "", false, false, false, BODY)) { action?.invoke() }
         y += 60
     }
     // setlist-style folders: banks
-    l.push(TRect(sidebar.x, y, sidebar.w, 34), "", Look.Bar(p.divider, 0f))
+    val divider = TRect(sidebar.x, y, sidebar.w, 34)
+    val dc = divider.intersect(sidebar)
+    if (dc != null) l.push(dc, "", Look.Bar(p.divider, 0f))
     y += 34
     val bankCount = ((m.presets.size + 7) / 8).coerceAtLeast(1)
     for (b in 0 until bankCount) {
         val row = TRect(sidebar.x, y, sidebar.w, 60)
-        val selected = b == m.presetBank
-        l.control(row, "Bank ${b + 1}", Look.ListRow(TIcon.Folder, "", selected, false, false, BODY)) {
-            m.presetBank = b
+        val c = row.intersect(sidebar)
+        if (c != null) {
+            val selected = b == m.presetBank
+            l.control(c, "Bank ${b + 1}", Look.ListRow(TIcon.Folder, "", selected, false, false, BODY)) {
+                m.presetBank = b
+            }
+            // numbered folder badge
+            l.push(TRect(sidebar.x + 16, row.cy.toInt() - 9, 24, 18), "", Look.Panel(p.panel, 2f))
+            l.text(TRect(sidebar.x + 16, row.cy.toInt() - 9, 24, 18), "${b + 1}", CAPTION, p.canvas, Align.Center)
         }
-        // numbered folder badge
-        l.push(TRect(sidebar.x + 16, row.cy.toInt() - 9, 24, 18), "", Look.Panel(p.panel, 2f))
-        l.text(TRect(sidebar.x + 16, row.cy.toInt() - 9, 24, 18), "${b + 1}", CAPTION, p.canvas, Align.Center)
         y += 60
     }
 }
 
-private fun buildRowMenu(m: TetradModel, l: TetradLayout, p: TetradPalette) {
-    val menu = TRect(472, 16, 270, 420)
+/* ── row-menu dispatcher (v1.39.1): one layout-level entry point for every
+   ⋮ button. The editor-panel ⋮ ("0 to def.name") and the Looper ⋮
+   ("0 to "Looper"") set a String caption that NOTHING used to render —
+   the buttons looked dead ("features … not working"). Now a caption menu
+   renders; PresetEntry values keep the presets browser menu. */
+fun buildRowMenu(m: TetradModel, l: TetradLayout) {
+    val p = m.palette
+    val (idx, entryAny) = m.rowMenu ?: return
+    if (idx == -2) return // settings group dropdown — rendered by buildSettings
+    when (entryAny) {
+        is PresetEntry -> buildPresetRowMenu(m, l, p)
+        is String -> buildCaptionRowMenu(m, l, p, entryAny)
+    }
+}
+
+private fun buildCaptionRowMenu(m: TetradModel, l: TetradLayout, p: TetradPalette, caption: String) {
+    val rows: List<Pair<String, (() -> Unit) ?>> = when (m.screen) {
+        TScreen.LOOPER -> listOf(
+            "Looper params" to { m.showToast("Add the Looper block in the Grid") },
+            "Close" to null,
+        )
+        TScreen.GRID -> if (m.editorOpen) {
+            val (lane, col) = m.selectedSlot!!
+            listOf(
+                "Change Model…" to { m.openPicker(lane, col, true) },
+                (if (m.slotAt(lane, col)?.bypassed == true) "Engage" else "Bypass") to { m.toggleBypass(lane, col) },
+                "Remove Block" to { m.removeBlock(lane, col) },
+                "Close" to null,
+            )
+        } else {
+            listOf("Close" to null)
+        }
+        else -> listOf("Close" to null)
+    }
+    val h = 48 + rows.size * 52 + 12
+    val menu = TRect(RX(254), 16, 230, h)
+    l.popover(menu)
+    l.push(menu, "", Look.Panel(p.canvas, 8f))
+    l.text(TRect(menu.x + 16, menu.y + 12, menu.w - 32, 26), caption, MEDIUM_BOLD, p.text)
+    var y = menu.y + 48
+    for ((label, action) in rows) {
+        val r = TRect(menu.x, y, menu.w, 52)
+        l.control(r, label, Look.ListRow(null, "", false, false, false, BODY), onTap = {
+            m.rowMenu = null
+            action?.invoke()
+        })
+        y += 52
+    }
+}
+
+private fun buildPresetRowMenu(m: TetradModel, l: TetradLayout, p: TetradPalette) {
+    /* right-anchored so the widened canvas keeps it flush with the header ✓ */
+    val menu = TRect(RX(294), 16, 270, 420)
     l.popover(menu)
     l.push(menu, "", Look.Panel(p.canvas, 8f))
     val (idx, entryAny) = m.rowMenu!!
@@ -488,7 +568,9 @@ val SETTINGS_PAGES: Map<String, List<Pair<String, TIcon>>> = mapOf(
     ),
 )
 
-private const val SETTINGS_ROW = 60
+/* v1.39.1: settings menu rows use a 56-px pitch so the 7-row System group
+   fits the 411-px panel; the constant remains for reference. */
+private const val SETTINGS_ROW = 56
 
 fun buildSettings(m: TetradModel, l: TetradLayout) {
     val p = m.palette
@@ -506,6 +588,8 @@ fun buildSettings(m: TetradModel, l: TetradLayout) {
         l.push(TRect(233, 25, 14, 8), "", Look.Glyph(TIcon.Down, 14, p.text))
         val menu = TRect(8, 60, 256, 411)
         var y = menu.y
+        /* v1.39.1: rows compacted 60→56 — the System group stacks 7 rows and
+           the old 60-px pitch pushed the last row past the panel (7×60=420) */
         for ((label, iconT) in SETTINGS_PAGES[group] ?: emptyList()) {
             val row = TRect(menu.x, y, menu.w, SETTINGS_ROW)
             l.control(row, label, Look.ListRow(iconT, "", page == label, true, false, BODY)) {
@@ -645,43 +729,44 @@ fun buildIo(m: TetradModel, l: TetradLayout) {
     l.text(TRect(122, 8, 200, 20), "I/O SETTINGS", CAPTION, p.muted)
     l.text(TRect(122, 28, 200, 26), IO_TABS[m.ioTab.coerceIn(0, IO_TABS.size - 1)], MEDIUM, p.accent)
 
-    // tabs
-    var tx = 336
+    // tabs — v1.39.1: the old single row started at x=336 and `break`ed past
+    // x=660, so only ~4 of the 10 tabs ever appeared (the rest were invisible
+    // AND untappable — "options not showing"). Tabs now own a dedicated
+    // full-width row and every one of them fits.
+    var tx = 8
     for ((i, tab) in IO_TABS.withIndex()) {
-        val w = (estimateTextWidth(tab, 14) + 24).toInt().coerceAtLeast(56)
-        val rect = TRect(tx, 8, w, 44)
+        val w = (estimateTextWidth(tab, 14) + 18).toInt().coerceAtLeast(52)
+        val rect = TRect(tx, 56, w, 44)
         val selected = i == m.ioTab
         l.control(rect, tab, Look.Button(if (selected) BtnStyle.TabSelected else BtnStyle.TabIdle, null, SMALL_BOLD)) {
             m.ioTab = i
         }
-        tx += w + 4
-        if (tx > 660) break
+        tx += w + 2
     }
 
-    // jack panel
-    val jackPanel = TRect(8, 60, T_WIDTH - 16, 189)
+    // jack panel (jacks shift +48 to clear the new tab row)
+    val jackPanel = TRect(8, 108, T_WIDTH - 16, 184)
     l.push(jackPanel, "", Look.Panel(p.canvas, 8f))
-    drawJack(l, 43, 111, JackKind.Usb, "USB", p, m.usbDeviceName.isNotEmpty())
-    drawJack(l, 298, 125, JackKind.Xlr, "OUT 2/R", p, false)
-    drawJack(l, 370, 125, JackKind.Xlr, "OUT 1/L", p, false)
-    drawJack(l, 490, 115, JackKind.Jack, "OUT 4/R", p, false)
-    drawJack(l, 490, 175, JackKind.Jack, "OUT 3/L", p, false)
-    drawJack(l, 612, 115, JackKind.Jack, "SEND 2", p, false)
-    drawJack(l, 612, 175, JackKind.Jack, "SEND 1", p, false)
-    drawJack(l, 674, 144, JackKind.Combo, "INPUT 2", p, false)
-    drawJack(l, 744, 144, JackKind.Combo, "INPUT 1", p, true)
-    drawJack(l, 160, 115, JackKind.Din, "MIDI OUT", p, false)
-    drawJack(l, 224, 115, JackKind.Din, "MIDI IN", p, false)
-    drawJack(l, 102, 175, JackKind.Jack, "EXP 1", p, false)
-    drawJack(l, 430, 115, JackKind.Jack, "PHONES", p, false)
+    drawJack(l, 43, 159, JackKind.Usb, "USB", p, m.usbDeviceName.isNotEmpty())
+    drawJack(l, 298, 173, JackKind.Xlr, "OUT 2/R", p, false)
+    drawJack(l, 370, 173, JackKind.Xlr, "OUT 1/L", p, false)
+    drawJack(l, 490, 163, JackKind.Jack, "OUT 4/R", p, false)
+    drawJack(l, 490, 223, JackKind.Jack, "OUT 3/L", p, false)
+    drawJack(l, 612, 163, JackKind.Jack, "SEND 2", p, false)
+    drawJack(l, 612, 223, JackKind.Jack, "SEND 1", p, false)
+    drawJack(l, 674, 192, JackKind.Combo, "INPUT 2", p, false)
+    drawJack(l, 744, 192, JackKind.Combo, "INPUT 1", p, true)
+    drawJack(l, 160, 163, JackKind.Din, "MIDI OUT", p, false)
+    drawJack(l, 224, 163, JackKind.Din, "MIDI IN", p, false)
+    drawJack(l, 102, 223, JackKind.Jack, "EXP 1", p, false)
+    drawJack(l, 430, 163, JackKind.Jack, "PHONES", p, false)
 
-    // parameter card: meters for the active input
-    val card = TRect(8, 257, T_WIDTH - 16, 215)
+    // parameter card: meters for the active input (compact 172-px card — the
+    // old second divider row held no content)
+    val card = TRect(8, 300, T_WIDTH - 16, 172)
     val colW = card.w / 5
     l.push(card, "", Look.Panel(CARD_GREY, 8f))
     for (c in 1 until 5) l.push(TRect(card.x + c * colW - 1, card.y + 15, 1, 78), "", Look.Bar(Color(0xFF1C261C), 0f))
-    l.push(TRect(card.x, card.y + 107, card.w, 2), "", Look.Bar(p.divider, 0f))
-    for (c in 1 until 5) l.push(TRect(card.x + c * colW - 1, card.y + 121, 1, 78), "", Look.Bar(Color(0xFF1C261C), 0f))
 
     // meter cell (level from native engine peaks)
     val meterCell = TRect(card.x, card.y, colW, 107)
@@ -701,15 +786,16 @@ fun buildIo(m: TetradModel, l: TetradLayout) {
     l.control(TRect(meterCell2.x + 8, meterCell2.bottom - 28, 141, 16), "Meter2",
         Look.Meter(((dbR + 60f) / 60f).coerceIn(0f, 1f), true)) {}
 
-    // usb status cell
-    val usbCell = TRect(card.x + 2 * 157, card.y, 157, 107)
+    // usb status cell (v1.39.1: stretch with colW — the old fixed 157 pitch
+    // overlapped the OUT meter cell whenever the canvas widened past 800)
+    val usbCell = TRect(card.x + 2 * colW, card.y, colW, 107)
     l.text(TRect(usbCell.x + 10, usbCell.y + 6, 137, 28), "USB", BODY, p.text)
     l.push(TRect(usbCell.x + 10, usbCell.y + 36, 137, 44),
         if (m.usbDeviceName.isEmpty()) "Built-in input" else m.usbDeviceName,
         Look.Paragraph(BODY, if (m.usbDeviceName.isEmpty()) p.muted else p.accent, 2))
 
     // info cell
-    val infoCell = TRect(card.x + 3 * 157, card.y, 157, 107)
+    val infoCell = TRect(card.x + 3 * colW, card.y, colW, 107)
     l.text(TRect(infoCell.x + 10, infoCell.y + 6, 137, 28), "PLUG AND PLAY", BODY, p.text)
     l.paragraph(TRect(infoCell.x + 10, infoCell.y + 36, 137, 60),
         "Connect a class-compliant USB interface — it is selected automatically.",
@@ -763,14 +849,19 @@ fun buildMappings(m: TetradModel, l: TetradLayout) {
     l.push(TRect(0, 0, T_WIDTH, T_HEIGHT), "", Look.Bar(p.background, 0f))
     l.control(TRect(8, 8, 98, 44), "Back", Look.IconButton(TIcon.Back, p.surface)) { m.pop() }
     l.text(TRect(122, 18, 400, 28), "Mappings and MIDI Out", MEDIUM, p.text)
-    for ((i, tab) in listOf("THIS PRESET", "GLOBAL").withIndex()) {
-        val rect = TRect(122 + 316 + i * 134 - 340, 8, 128, 44)
-        l.control(TRect(546 + i * 134, 8, 128, 44), tab,
-            Look.Button(if (m.mappingsTab == i) BtnStyle.TabSelected else BtnStyle.TabIdle, null, SMALL_BOLD)) {
-            m.mappingsTab = i
-        }
+    /* v1.39.1: right-anchored tabs + Add — the old fixed x=546/680 tabs put
+       GLOBAL's right edge 8 px past the 800 canvas and the x=620 Add button
+       overlapped both tabs. Now: THIS PRESET, GLOBAL, Add — evenly spaced
+       from the right edge, nothing clipped, nothing overlapping. */
+    l.control(TRect(RX(338), 8, 128, 44), "THIS PRESET",
+        Look.Button(if (m.mappingsTab == 0) BtnStyle.TabSelected else BtnStyle.TabIdle, null, SMALL_BOLD)) {
+        m.mappingsTab = 0
     }
-    l.control(TRect(620, 8, 66, 44), "Add", Look.IconButton(TIcon.Plus, p.surface)) {
+    l.control(TRect(RX(206), 8, 128, 44), "GLOBAL",
+        Look.Button(if (m.mappingsTab == 1) BtnStyle.TabSelected else BtnStyle.TabIdle, null, SMALL_BOLD)) {
+        m.mappingsTab = 1
+    }
+    l.control(TRect(RX(74), 8, 66, 44), "Add", Look.IconButton(TIcon.Plus, p.surface)) {
         m.midiEngine.toggleLearn()
         m.showToast(if (m.midiEngine.learnArmed.value) "Move a control, then send a CC" else "MIDI learn cancelled")
     }

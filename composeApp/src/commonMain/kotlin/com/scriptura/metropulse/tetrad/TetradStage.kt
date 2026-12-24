@@ -334,6 +334,9 @@ fun buildTetradLayout(m: TetradModel): TetradLayout {
     if (m.screen == TScreen.GRID && m.editorOpen) buildEditorPanel(m, l)
     // picker drawer over everything but overlays
     if (m.pickerTarget != null) buildPicker(m, l)
+    // row menus (presets browser rows, block editor ⋮, looper ⋮) — one
+    // dispatcher renders whichever ⋮ is armed (v1.39.1)
+    if (m.rowMenu != null) buildRowMenu(m, l)
     // modal overlays
     if (m.saveTargetOpen) buildSaveTarget(m, l)
     if (m.sceneDraft) buildSceneDraft(m, l)
