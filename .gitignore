@@ -28,3 +28,6 @@ Payload/
 *.zip
 upload/
 download/
+
+# CI builds the real librigdsp.a fresh (Apple toolchain); never commit it
+native-dsp/ios/librigdsp.a

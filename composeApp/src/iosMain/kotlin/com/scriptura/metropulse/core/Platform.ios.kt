@@ -11,6 +11,7 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSDate
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
+import platform.Foundation.NSNumber
 import platform.Foundation.NSString
 import platform.Foundation.NSTimeZone
 import platform.Foundation.NSURL
@@ -23,6 +24,9 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
+import platform.UIKit.UIDevice
+import platform.UIKit.UIViewController
+import platform.UIKit.UIWindowScene
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
@@ -99,6 +103,7 @@ actual fun exitApp() { /* intentionally empty on iOS */ }
  *  this flag, so the pedalboard alone can hold landscape. */
 internal const val LANDSCAPE_LOCK_KEY = "mp_landscape_lock"
 
+@OptIn(ExperimentalForeignApi::class)
 actual fun setLandscapeLock(enabled: Boolean) {
     runCatching {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = LANDSCAPE_LOCK_KEY)
@@ -107,24 +112,30 @@ actual fun setLandscapeLock(enabled: Boolean) {
                 /* 1) classic device-orientation nudge — works on every iOS
                  *    release; Info.plist already allows portrait AND both
                  *    landscape sides, and the app delegate gate re-tightens
-                 *    the supported set the moment this flag flips */
+                 *    the supported set the moment this flag flips. KVC on
+                 *    UIDevice.orientation needs an NSNumber (NSInteger). */
                 val target = if (enabled)
-                    platform.UIKit.UIInterfaceOrientationLandscapeRight.rawValue
+                    platform.UIKit.UIInterfaceOrientationLandscapeRight.value
                 else
-                    platform.UIKit.UIInterfaceOrientationPortrait.rawValue
-                platform.UIKit.UIDevice.currentDevice.setValue(target, forKey = "orientation")
+                    platform.UIKit.UIInterfaceOrientationPortrait.value
+                platform.UIKit.UIDevice.currentDevice.setValue(
+                    NSNumber(value = target), forKey = "orientation",
+                )
                 /* 2) ask UIKit to re-run the rotation decision — the delegate
                  *    now reports the new supported mask, so the interface
                  *    rotates immediately without waiting for a physical tilt */
-                platform.UIKit.UIViewController.attemptRotationToDeviceOrientation()
-                val os16 = platform.Foundation.NSProcessInfo.processInfo
-                    .operatingSystemVersion.majorVersion >= 16
-                if (os16) {
-                    /* 3) iOS 16+: the sanctioned re-evaluation trigger on the
-                     *    hosted Compose root view controller */
-                    val all = UIApplication.sharedApplication.connectedScenes.allObjects
-                    for (i in 0uL until all.size) {
-                        (all.objectAtIndex(i) as? platform.UIKit.UIWindowScene)?.let { scene ->
+                UIViewController.Companion.attemptRotationToDeviceOrientation()
+                /* 3) iOS 16+: the sanctioned re-evaluation trigger on the
+                 *    hosted Compose root view controller. systemVersion is a
+                 *    plain string — parse the major segment in pure Kotlin
+                 *    (NSProcessInfo struct interop varies across SDKs). */
+                val major = UIDevice.currentDevice.systemVersion
+                    .substringBefore('.').toIntOrNull() ?: 0
+                if (major >= 16) {
+                    val scenes = UIApplication.sharedApplication.connectedScenes
+                        .allObjects
+                    for (i in 0uL until scenes.count) {
+                        (scenes.objectAtIndex(i) as? UIWindowScene)?.let { scene ->
                             scene.windows.firstOrNull { it.isKeyWindow }
                                 ?.rootViewController
                                 ?.setNeedsUpdateOfSupportedInterfaceOrientations()
