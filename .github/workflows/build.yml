@@ -139,10 +139,14 @@ jobs:
         # the native compile runs in the Kotlin daemon with its OWN generous
         # heap (the stock 4g Gradle daemon heap OOMed once the app grew past
         # v1.20); parallelTasks=false keeps the peak single-compile memory low
-        # exportIosComposeResources: the merged compose-resources/ dir the .app
-        # bundle must carry (CMP 1.7.x reads fonts etc. from the bundle root —
-        # framework outputs do NOT contain them; v1.38.1 crashed without it)
-        run: gradle :composeApp:linkReleaseFrameworkIosArm64 :composeApp:exportIosComposeResources -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+        run: gradle :composeApp:linkReleaseFrameworkIosArm64 -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+
+      - name: Export compose-resources for the .app bundle
+        # JVM-only, seconds-fast — MUST be a separate gradle invocation: inside
+        # the link invocation Gradle runs it in PARALLEL with the Kotlin/Native
+        # link and the combined peak memory killed the runner mid-link
+        # (run 51588862721: "hosted runner lost communication")
+        run: gradle :composeApp:exportIosComposeResources --console=plain
 
       # ── Fully signed IPA ────────────────────────────────────────────────
       # Set these repository secrets to get MetroPulse-<version>-signed.ipa that
@@ -233,7 +237,11 @@ jobs:
       # pure-Kotlin UIApplicationMain entry — no Swift, no Xcode, no embedded
       # framework, nothing left for a signing tool to corrupt.
       - name: Build Kotlin/Native executable (framework-free variant)
-        run: gradle :composeApp:linkReleaseExecutableIosArm64 :composeApp:exportIosComposeResources -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+        run: gradle :composeApp:linkReleaseExecutableIosArm64 -Pkotlin.native.execution.strategy=daemon -Pkotlin.daemon.jvmargs=-Xmx4g -Pkotlin.native.parallelTasks=false --stacktrace
+
+      - name: Export compose-resources for the .app bundle (kt)
+        # separate invocation — same memory reason as the framework export step
+        run: gradle :composeApp:exportIosComposeResources --console=plain
 
       - name: Pack framework-free kt IPA (single binary)
         env:
