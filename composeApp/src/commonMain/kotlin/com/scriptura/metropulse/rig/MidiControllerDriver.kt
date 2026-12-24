@@ -8,7 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
 
 data class MidiDeviceInfo(val id: String, val name: String, val usb: Boolean)
 
-expect class MidiControllerDriver() {
+expect class MidiControllerDriver {
+    constructor()
     val devices: StateFlow<List<MidiDeviceInfo>>
     fun start(onMessage: (status: Int, data1: Int, data2: Int) -> Unit)
     fun stop()

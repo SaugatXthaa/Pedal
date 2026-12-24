@@ -52,6 +52,10 @@ kotlin {
         tgt.compilations.getByName("main") {
             cinterops.create("RigEngineCABI") {
                 defFile = project.file("../native-dsp/ios/RigEngineCABI.def")
+                // the indexer writes a temp .c in a scratch dir, so header
+                // paths must come in ABSOLUTE via -I (def-file-relative
+                // include paths do not resolve there)
+                compilerOpts("-I" + project.file("../native-dsp/include").absolutePath)
             }
         }
     }
@@ -62,6 +66,8 @@ kotlin {
             implementation(compose.foundation)
             implementation(compose.material3)
             implementation(compose.ui)
+            // Tetrad touch UI: IBM Plex Sans fonts bundled as compose resources
+            implementation(compose.components.resources)
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
             // Full Rig: .rigpack / preset / catalog JSON (offline, no keys)
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
@@ -82,6 +88,7 @@ kotlin {
 android {
     namespace = "com.scriptura.metropulse"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
 
     defaultConfig {

@@ -105,31 +105,31 @@ oboe::Result openDuplex(int sampleRate, int framesPerBurst) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeCreate(JNIEnv*, jobject, jdouble sr, jint maxFrames) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeCreate(JNIEnv*, jobject, jdouble sr, jint maxFrames) {
     return (jlong)rig_create(sr, maxFrames);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeDestroy(JNIEnv*, jobject, jlong h) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeDestroy(JNIEnv*, jobject, jlong h) {
     rig_destroy((void*)h);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeStart(JNIEnv*, jobject, jlong h, jint sr, jint burst) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeStart(JNIEnv*, jobject, jlong h, jint sr, jint burst) {
     g_cb.engine = (void*)h;
     g_cb.running.store(true);
     return openDuplex(sr > 0 ? sr : 48000, burst > 0 ? burst : 128) == oboe::Result::OK;
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeStop(JNIEnv*, jobject, jlong) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeStop(JNIEnv*, jobject, jlong) {
     g_cb.running.store(false);
     if (g_in)  { g_in->stop();  g_in.reset();  }
     if (g_out) { g_out->stop(); g_out.reset(); }
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeMidiBytes(JNIEnv* env, jobject, jlong h, jbyteArray data, jint len) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeMidiBytes(JNIEnv* env, jobject, jlong h, jbyteArray data, jint len) {
     if (!h || len <= 0 || len > 256) return;
     jbyte tmp[256];
     env->GetByteArrayRegion(data, 0, len, tmp);
@@ -137,42 +137,47 @@ Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeMidiBytes(JNIEnv* env, j
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeSetRouting(JNIEnv*, jobject, jlong h, jint mode, jfloat b12, jfloat b34) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetRouting(JNIEnv*, jobject, jlong h, jint mode, jfloat b12, jfloat b34) {
     rig_set_routing((void*)h, (RigRoutingMode)mode, b12, b34);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeSetInstrument(JNIEnv*, jobject, jlong h, jint inst) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetInstrument(JNIEnv*, jobject, jlong h, jint inst) {
     rig_set_instrument((void*)h, (RigInstrument)inst);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeAssignSlot(JNIEnv*, jobject, jlong h, jint lane, jint slot, jint mod) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeAssignSlot(JNIEnv*, jobject, jlong h, jint lane, jint slot, jint mod) {
     rig_assign_slot((void*)h, lane, slot, mod);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeClearSlot(JNIEnv*, jobject, jlong h, jint lane, jint slot) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeClearSlot(JNIEnv*, jobject, jlong h, jint lane, jint slot) {
     rig_clear_slot((void*)h, lane, slot);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeSetParam(JNIEnv*, jobject, jlong h, jint lane, jint slot, jint pI, jfloat v) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetParam(JNIEnv*, jobject, jlong h, jint lane, jint slot, jint pI, jfloat v) {
     rig_set_param((void*)h, lane, slot, pI, v);
 }
 
 JNIEXPORT jfloat JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeGetParam(JNIEnv*, jobject, jlong h, jint lane, jint slot, jint pI) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeGetParam(JNIEnv*, jobject, jlong h, jint lane, jint slot, jint pI) {
     return rig_get_param((void*)h, lane, slot, pI);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeSetBypass(JNIEnv*, jobject, jlong h, jint lane, jint slot, jboolean b) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetBypass(JNIEnv*, jobject, jlong h, jint lane, jint slot, jboolean b) {
     rig_set_bypass((void*)h, lane, slot, b ? 1 : 0);
 }
 
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetPhase(JNIEnv*, jobject, jlong h, jint lane, jint slot, jboolean ph) {
+    rig_set_phase((void*)h, lane, slot, ph ? 1 : 0);
+}
+
 JNIEXPORT jboolean JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLoadNam(JNIEnv* env, jobject, jlong h, jstring path, jint lane, jint slot) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLoadNam(JNIEnv* env, jobject, jlong h, jstring path, jint lane, jint slot) {
     const char* p = env->GetStringUTFChars(path, nullptr);
     const int rc = rig_load_nam_model((void*)h, p, lane, slot);
     env->ReleaseStringUTFChars(path, p);
@@ -180,7 +185,7 @@ Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLoadNam(JNIEnv* env, job
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLoadIr(JNIEnv* env, jobject, jlong h, jstring path, jint lane, jint slot, jfloat lo, jfloat hi) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLoadIr(JNIEnv* env, jobject, jlong h, jstring path, jint lane, jint slot, jfloat lo, jfloat hi) {
     const char* p = env->GetStringUTFChars(path, nullptr);
     const int rc = rig_load_ir((void*)h, p, lane, slot, lo, hi);
     env->ReleaseStringUTFChars(path, p);
@@ -188,42 +193,42 @@ Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLoadIr(JNIEnv* env, jobj
 }
 
 JNIEXPORT jfloat JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativePeak(JNIEnv*, jobject, jlong h, jint ch) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativePeak(JNIEnv*, jobject, jlong h, jint ch) {
     return rig_peak_dbfs((void*)h, ch);
 }
 
 JNIEXPORT jfloat JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativePitch(JNIEnv*, jobject, jlong h) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativePitch(JNIEnv*, jobject, jlong h) {
     return rig_detected_pitch_hz((void*)h);
 }
 
 JNIEXPORT jint JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLooperAllocate(JNIEnv*, jobject, jlong h, jdouble sec) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperAllocate(JNIEnv*, jobject, jlong h, jdouble sec) {
     return rig_looper_allocate((void*)h, sec);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLooperTransport(JNIEnv*, jobject, jlong h, jint t) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperTransport(JNIEnv*, jobject, jlong h, jint t) {
     rig_looper_transport((void*)h, (RigTransportState)t);
 }
 
 JNIEXPORT jdouble JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLooperHead(JNIEnv*, jobject, jlong h) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperHead(JNIEnv*, jobject, jlong h) {
     return rig_looper_head_seconds((void*)h);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLooperClear(JNIEnv*, jobject, jlong h) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperClear(JNIEnv*, jobject, jlong h) {
     rig_looper_clear((void*)h);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLooperSetLevel(JNIEnv*, jobject, jlong h, jfloat v) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperSetLevel(JNIEnv*, jobject, jlong h, jfloat v) {
     rig_looper_set_level((void*)h, v);
 }
 
 JNIEXPORT jint JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLooperExport(JNIEnv* env, jobject, jlong h, jstring path, jint fmt, jint level) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperExport(JNIEnv* env, jobject, jlong h, jstring path, jint fmt, jint level) {
     const char* p = env->GetStringUTFChars(path, nullptr);
     const int job = rig_looper_export((void*)h, p, (RigLoopFormat)fmt, level);
     env->ReleaseStringUTFChars(path, p);
@@ -231,17 +236,41 @@ Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeLooperExport(JNIEnv* env
 }
 
 JNIEXPORT jint JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeExportPoll(JNIEnv*, jobject, jlong h, jint job) {
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeExportPoll(JNIEnv*, jobject, jlong h, jint job) {
     return rig_export_poll((void*)h, job);
 }
 
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeSetMaster(JNIEnv*, jobject, jlong h, jfloat v) { rig_set_master_volume((void*)h, v); }
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetMaster(JNIEnv*, jobject, jlong h, jfloat v) { rig_set_master_volume((void*)h, v); }
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeSetWidth(JNIEnv*, jobject, jlong h, jfloat pct) { rig_set_stereo_width((void*)h, pct); }
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetWidth(JNIEnv*, jobject, jlong h, jfloat pct) { rig_set_stereo_width((void*)h, pct); }
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeSetAir(JNIEnv*, jobject, jlong h, jfloat pct) { rig_set_room_air((void*)h, pct); }
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetAir(JNIEnv*, jobject, jlong h, jfloat pct) { rig_set_room_air((void*)h, pct); }
 JNIEXPORT void JNICALL
-Java_com_scriptura_metropulse_rig_RigEngineBridge_nativeSetLoopLevel(JNIEnv*, jobject, jlong h, jfloat v) { rig_set_loop_level((void*)h, v); }
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetLoopLevel(JNIEnv*, jobject, jlong h, jfloat v) { rig_set_loop_level((void*)h, v); }
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetCrossover(JNIEnv*, jobject, jlong h, jfloat hz) { rig_set_crossover((void*)h, hz); }
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetDrum(JNIEnv*, jobject, jlong h, jint style, jfloat bpm, jfloat level) { rig_set_drum((void*)h, style, bpm, level); }
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetOutputEq(JNIEnv* env, jobject, jlong h, jfloatArray gains10) {
+    jfloat g[10];
+    if (gains10 != nullptr) { env->GetFloatArrayRegion(gains10, 0, 10, g); rig_set_output_eq((void*)h, g); }
+}
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeSetExpMap(JNIEnv*, jobject, jlong h, jint pedal, jint cc,
+        jint lane, jint slot, jint paramIdx, jfloat lo, jfloat hi) {
+    rig_set_exp_map((void*)h, pedal, cc, lane, slot, paramIdx, lo, hi);
+}
+
+JNIEXPORT void JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperSetPlayback(JNIEnv*, jobject, jlong h, jint rev, jint half) { rig_looper_set_playback((void*)h, rev, half); }
+
+JNIEXPORT jboolean JNICALL
+Java_com_scriptura_metropulse_rig_RigEngineJni_nativeLooperUndo(JNIEnv*, jobject, jlong h, jint redo) { return rig_looper_undo((void*)h, redo) != 0; }
 
 } /* extern "C" */

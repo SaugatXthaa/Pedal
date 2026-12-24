@@ -13,8 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 object AppContextHolder {
     internal lateinit var appContext: Context
     fun init(context: Context) { appContext = context.applicationContext }
-    /** Application context — throws when MetroApp.onCreate has not run yet
-     *  (which never happens for any Activity/service touch path). */
     fun get(): Context = appContext
 }
 
@@ -41,7 +39,7 @@ actual class UsbAudioDriver actual constructor() {
         engineBridge?.stopAudio()
     }
 
-    actual fun attachEngine(bridge: RigEngineBridge, sampleRateHz: Int) {
+    fun attachEngine(bridge: RigEngineBridge, sampleRateHz: Int) {
         engineBridge = bridge
         sampleRate = sampleRateHz
     }

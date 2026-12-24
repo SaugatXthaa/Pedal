@@ -89,9 +89,28 @@ jobs:
     # pool; Kotlin/Native 2.0.21 supports macOS x64 hosts and cross-compiles
     # iosArm64 identically. Every tool the job uses (gradle, security,
     # plutil, codesign, zip) exists on the image.
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
+
+      # The cinterop (RigEngineCABI.def) links librigdsp.a — the C++ DSP core
+      # compiled for ios_arm64. Without this step the Kotlin/Native link fails
+      # with undefined rig_* symbols (the lib is NOT committed to the repo).
+      - name: Build librigdsp.a (C++ DSP core, ios_arm64)
+        run: |
+          cd native-dsp
+          SDK=$(xcrun -sdk iphoneos --show-sdk-path)
+          FLAGS="-std=c++17 -O3 -ffast-math -fno-math-errno -arch arm64 -fvisibility=hidden -Iinclude -isysroot $SDK"
+          for f in src/RigEngine.cpp src/Effects.cpp src/NamModel.cpp src/IRLoader.cpp; do
+            xcrun -sdk iphoneos clang++ $FLAGS -c "$f" -o "$(basename "$f" .cpp).o"
+          done
+          xcrun -sdk iphoneos clang++ $FLAGS -x objective-c++ -fvisibility=hidden -c ios/CoreAudioEngine.mm -o CoreAudioEngine.o
+          xcrun -sdk iphoneos libtool -static -o ios/librigdsp.a RigEngine.o Effects.o NamModel.o IRLoader.o CoreAudioEngine.o
+          ls -la ios/librigdsp.a
+          # libraryPaths in the .def resolve against the cinterop process CWD
+          # (not the .def dir), so the search path must be ABSOLUTE:
+          sed -i.bak "s|libraryPaths = .*|libraryPaths = $PWD/ios|" ios/RigEngineCABI.def && rm -f ios/RigEngineCABI.def.bak
+          grep -n "libraryPaths" ios/RigEngineCABI.def
 
       - uses: actions/setup-java@v5
         with:
@@ -273,7 +292,7 @@ jobs:
 
           v${VERSION} — Tuner string labels sit EXACTLY on the tuner keys for ALL instruments: every label position was re-measured from the bundled headstock artwork's own tuner-key pixels (the old values sat on the string posts BELOW the keys — the offset you could see on the 6-string, 7-string, 12-string, both basses and the ukulele). Guitar 6 strings reads its standard E A D G B E ALWAYS: the hidden alternate tunings (Drop D, Open G, DADGAD, Half step down) that could silently flip the side labels to C♯ G♯ D♯ / F♯ A♯ D♯ are removed — every instrument is pinned to its standard strings (7-string B E A D G B E, 12-string doubled courses, bass E A D G, 5-string bass B E A D G, ukulele G C E A). The 7-string and 12-string heads now keep a little bit of distance below the tuner animations box (the head renders slightly smaller; the bottom alignment is untouched). The full-screen expand arrow is removed from the Chord library header.
 
-          v${VERSION} Songs gets a floating video box — drag it anywhere on screen, pinch to zoom in/out, and videos start playing automatically the moment the box appears. The tuner now works with EarPods/earphones/Bluetooth headphones: audio routes follow plugging and unplugging live, Bluetooth no longer disconnects when switching between the tuner and songs, and the metronome/songs audio always lands on the active headset. Maps has been removed from the app entirely (smaller, faster installs). The UI runs at the display's native refresh rate up to 144 Hz on Android and 120 Hz ProMotion on iOS.
+          v${VERSION} Songs — the in-app YouTube WebView embed is completely removed on both platforms (no webviews anywhere in the app): songs open straight into lyrics + chords, audio streams through the shared player behind the seekable mini-player bar. The tuner works with EarPods/earphones/Bluetooth headphones: audio routes follow plugging and unplugging live, Bluetooth no longer disconnects when switching between the tuner and songs, and the metronome/songs audio always lands on the active headset. Maps has been removed from the app entirely (smaller, faster installs). The UI runs at the display's native refresh rate up to 144 Hz on Android and 120 Hz ProMotion on iOS.
 
 
           v${VERSION} Bible: every verse now has the Cross Refs button backed by the full real cross-reference dataset (343,627 references covering 29,340 verses, ordered by study-bible vote weight — not random). Ten missing translations added (BBE, DRA, GNV, LEB, LSV, NET, RV, YLT + Nepali NCB, NPB), all checked for complete books, chapters and verse numbers. Side-by-side mode no longer renders the second translation compact — both columns now use the reader font size, matching the web. The note fields close the keyboard on Done (keyboard action and a Done button, like the web).
@@ -283,7 +302,7 @@ jobs:
           v${VERSION} — 12-string guitar tuner head rebuilt: the headstock ships pre-cropped to its visible wood and renders through the exact same path as the 6-string (no more broken zoomed side-view), the D/D/A/A/E/E - G/G/B/B/E/E labels sit measured ON the artwork's own tuner pegs like the GuitarTuna reference, sized and aligned exactly like the other instruments' heads. No other tuner head changed by a pixel.
           v${VERSION} — Tuner string sounds are real now: every standard-tuning note of every instrument (guitar, 7-string, 12-string with its octave-course shimmer, bass, ukulele) ships as a real plucked-string recording bundled inside the app (offline), rendered with an exact-pitch waveguide + acoustic body resonance per family — no more shared beep, no endless sustain; alternate tunings play the nearest real note resampled sampler-style.
           v${VERSION} — Notes rebuilt same-to-same with the reference: two-column card grid with the day+date chip (Thu, Dec 10, 2026) and the Read/Edit/Delete menu, the editor gets the Title + Note boxes with the B I U S | x2 x2 toolbar INSIDE the note box (chips light up for the style under the caret), Cancel + Save pinned at the bottom, and rich text can no longer corrupt (edits that would break the hidden tags are rejected, so note text never breaks).
-          v${VERSION} update — Songs: lyrics + chords now show INSTANTLY when a song is opened (every songbook is preloaded and parsed in the background the moment the tab opens — no more "Loading lyrics..."). The floating video box is back at its default docked place (bottom-center, fully visible — never half off-screen) and stays fully slideable and pinch-zoomable; it can never leave the screen while you drag it.
+          v${VERSION} update — Songs: lyrics + chords now show INSTANTLY when a song is opened (every songbook is preloaded and parsed in the background the moment the tab opens — no more "Loading lyrics...").
           v${VERSION} — Metronome knobs reach the Android engine synchronously: the Android writer was RECREATED with non-blocking writes + an ~8 ms control loop (a time-signature / sound / volume / click / BPM change is adopted within one chunk instead of after the old buffered tail), a head-stall watchdog that self-heals dead audio routes (earbuds/BT connect-disconnect no longer freeze the metronome — iOS already had this), and crash-proof play paths. Back gesture now walks every in-app stack: songs lyrics → songs list at the exact scroll position (never straight to Home), verse options/chapter/translation popups → reader, verse-image editor → reader, App Updates sheet / Translations → Settings, chord popup / ⋮ menu / settings sheet → song detail. The tuner is RECREATED at GuitarTuna cadence: the pin/lock ladder (≈300 ms of dead time before the needle moved, re-armed after every peg turn) is gone — the first accepted frame moves the needle, peg turns track live with snap-on-move smoothing, PERFECT lights in ~50 ms, detection ticks at ~40 Hz and the iOS mic tap ships 4× smaller buffers so pluck-to-needle lag drops sharply on both platforms. All gates that keep engines/speech/crowds out are unchanged.
           NOTE
           )

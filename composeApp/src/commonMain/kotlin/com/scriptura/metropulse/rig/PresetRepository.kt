@@ -13,6 +13,7 @@ expect fun rigWriteText(path: String, content: String): Boolean
 expect fun rigReadText(path: String): String?
 expect fun rigListFiles(dir: String): List<String>
 expect fun rigEnsureDir(path: String): Boolean
+expect fun rigDeleteFile(path: String): Boolean
 
 class PresetRepository(private val rig: LiveRigManager) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }

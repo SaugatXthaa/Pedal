@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.scriptura.metropulse.rig.AppContextHolder
 
 /* MainActivity — requests the display's highest refresh mode first, so the UI
  * runs at up to 144 Hz (Compose renders per Choreographer = display rate).
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppContextHolder.init(applicationContext)
         requestHighestRefreshRate()
         maybeAskForMicrophoneOnce()
 

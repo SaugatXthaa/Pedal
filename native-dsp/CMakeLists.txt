@@ -5,6 +5,9 @@ cmake_minimum_required(VERSION 3.22)
 project(rigdsp LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# static FLAC/oboe objects are linked INTO the Android shared lib — everything
+# must be -fPIC or the arm64 link fails with R_X86_64_32S-style relocations
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ── hard RT flags: no exceptions across the C ABI, no debug penalty ──
 set(RIG_FLAGS "-O3 -ffast-math -fno-math-errno -fvectorize -fno-stack-protector")
@@ -14,30 +17,32 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm|aarch64")
     add_compile_options(-ffp-contract=fast)
 endif()
 
-add_library(rigdsp STATIC
-    src/RigEngine.cpp
-    src/Effects.cpp
-    src/NamModel.cpp
-    src/IRLoader.cpp
-)
-target_include_directories(rigdsp PUBLIC include)
-target_compile_options(rigdsp PRIVATE -fvisibility=hidden)
-
-# ── Android JNI bridge: librigdsp.so (System.loadLibrary("rigdsp")) ──
-# OboeAudioEngine.cpp exports Java_com_scriptura_metropulse_rig_
-# RigEngineBridge_native* over the C ABI above and drives the Oboe duplex
-# streams (AAudio on API 26+, OpenSL fallback on 24/25). Oboe is vendored
-# offline at third_party/oboe (google/oboe 1.9.0, Apache-2.0).
+# ── the DSP core ─────────────────────────────────────────────────────────
+#   Android → SHARED librigdsp.so + the Oboe JNI/audio bridge in
+#   android/OboeAudioEngine.cpp (RigEngineJni.kt does
+#   System.loadLibrary("rigdsp") — a static-only target never ships a .so and
+#   the app crashed with UnsatisfiedLinkError at first rig use).
+#   Desktop → STATIC library for the rigsmoke test harness.
 if(ANDROID)
-    add_subdirectory(third_party/oboe)
-    add_library(rigdspjni SHARED
+    add_library(rigdsp SHARED
+        src/RigEngine.cpp
+        src/Effects.cpp
+        src/NamModel.cpp
+        src/IRLoader.cpp
         android/OboeAudioEngine.cpp
     )
-    # the Kotlin side loads "rigdsp" — emit librigdsp.so from the JNI target
-    set_target_properties(rigdspjni PROPERTIES OUTPUT_NAME "rigdsp")
-    target_link_libraries(rigdspjni PRIVATE rigdsp oboe log android)
-    target_include_directories(rigdspjni PRIVATE include)
+    add_subdirectory(third_party/oboe EXCLUDE_FROM_ALL)
+    target_link_libraries(rigdsp PRIVATE oboe log android)
+else()
+    add_library(rigdsp STATIC
+        src/RigEngine.cpp
+        src/Effects.cpp
+        src/NamModel.cpp
+        src/IRLoader.cpp
+    )
 endif()
+target_include_directories(rigdsp PUBLIC include)
+target_compile_options(rigdsp PRIVATE -fvisibility=hidden)
 
 # ── vendored third_party (offline; no network fetch at build time) ──
 #   third_party/json/single_include/nlohmann/json.hpp   (nlohmann, MIT)

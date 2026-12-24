@@ -18,6 +18,7 @@ actual class RigEngineBridge actual constructor() {
     private external fun nativeSetParam(h: Long, lane: Int, slot: Int, pI: Int, v: Float)
     private external fun nativeGetParam(h: Long, lane: Int, slot: Int, pI: Int): Float
     private external fun nativeSetBypass(h: Long, lane: Int, slot: Int, b: Boolean)
+    private external fun nativeSetPhase(h: Long, lane: Int, slot: Int, ph: Boolean)
     private external fun nativeLoadNam(h: Long, path: String, lane: Int, slot: Int): Boolean
     private external fun nativeLoadIr(h: Long, path: String, lane: Int, slot: Int, lo: Float, hi: Float): Boolean
     private external fun nativePeak(h: Long, ch: Int): Float
@@ -33,6 +34,12 @@ actual class RigEngineBridge actual constructor() {
     private external fun nativeSetWidth(h: Long, pct: Float)
     private external fun nativeSetAir(h: Long, pct: Float)
     private external fun nativeSetLoopLevel(h: Long, v: Float)
+    private external fun nativeSetCrossover(h: Long, hz: Float)
+    private external fun nativeSetDrum(h: Long, style: Int, bpm: Float, level: Float)
+    private external fun nativeSetOutputEq(h: Long, gains10: FloatArray)
+    private external fun nativeSetExpMap(h: Long, pedal: Int, cc: Int, lane: Int, slot: Int, paramIdx: Int, lo: Float, hi: Float)
+    private external fun nativeLooperSetPlayback(h: Long, reverse: Int, half: Int)
+    private external fun nativeLooperUndo(h: Long, redo: Int): Boolean
 
     companion object { init { System.loadLibrary("rigdsp") } }
 
@@ -47,6 +54,7 @@ actual class RigEngineBridge actual constructor() {
     actual fun clearSlot(lane: Int, slot: Int) { if (handle != 0L) nativeClearSlot(handle, lane, slot) }
     actual fun setParam(lane: Int, slot: Int, paramIndex: Int, value: Float) { if (handle != 0L) nativeSetParam(handle, lane, slot, paramIndex, value) }
     actual fun setBypass(lane: Int, slot: Int, bypassed: Boolean) { if (handle != 0L) nativeSetBypass(handle, lane, slot, bypassed) }
+    actual fun setPhase(lane: Int, slot: Int, phase: Boolean) { if (handle != 0L) nativeSetPhase(handle, lane, slot, phase) }
     actual fun setInstrument(instrument: RigInstrument) {
         if (handle != 0L) nativeSetInstrument(handle, when (instrument) {
             RigInstrument.GUITAR -> 0; RigInstrument.BASS -> 1; RigInstrument.UKULELE -> 2; RigInstrument.PIANO_KEYS -> 3
@@ -74,4 +82,15 @@ actual class RigEngineBridge actual constructor() {
         if (handle != 0L) nativeLooperExport(handle, path, fmtId, flacLevel) else -1
     actual fun exportPoll(job: Int): Int = if (handle != 0L) nativeExportPoll(handle, job) else -1
     actual fun pushMidi(bytes: ByteArray) { if (handle != 0L) nativeMidiBytes(handle, bytes, bytes.size) }
+    actual fun setCrossover(hz: Float) { if (handle != 0L) nativeSetCrossover(handle, hz) }
+    actual fun setDrum(style: Int, bpm: Float, level: Float) { if (handle != 0L) nativeSetDrum(handle, style, bpm, level) }
+    actual fun setOutputEq(gains10: FloatArray) { if (handle != 0L) nativeSetOutputEq(handle, gains10) }
+    actual fun setExpMap(pedal: Int, cc: Int, lane: Int, slot: Int, paramIndex: Int, lo: Float, hi: Float) {
+        if (handle != 0L) nativeSetExpMap(handle, pedal, cc, lane, slot, paramIndex, lo, hi)
+    }
+    actual fun looperSetPlayback(reverse: Boolean, halfSpeed: Boolean) {
+        if (handle != 0L) nativeLooperSetPlayback(handle, if (reverse) 1 else 0, if (halfSpeed) 1 else 0)
+    }
+    actual fun looperUndo(redo: Boolean): Boolean =
+        if (handle != 0L) nativeLooperUndo(handle, if (redo) 1 else 0) else false
 }

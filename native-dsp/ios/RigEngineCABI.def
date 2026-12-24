@@ -1,12 +1,13 @@
-package = com.scriptura.metropulse.rig
+package = com.scriptura.metropulse.rig.c
 
-headers = ../include/RigEngineCABI.h ../include/CoreAudioEngine.h
+headers = RigEngineCABI.h CoreAudioEngine.h
 
 headerFilter = RigEngineCABI.h CoreAudioEngine.h
 
 staticLibraries = librigdsp.a
 libraryPaths = .
 
-linkerOpts = -lFLAC -lpthread
+linkerOpts = -framework AudioToolbox -framework AVFoundation -lpthread
 
-compilerOpts = -std=c++17 -O3 -ffast-math
+# NOTE: no compilerOpts — the cinterop indexes these headers in C mode and
+# clang rejects -std=c++17 there; the static lib is precompiled anyway.

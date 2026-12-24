@@ -11,3 +11,4 @@ actual fun rigWriteText(path: String, content: String): Boolean = runCatching {
 actual fun rigReadText(path: String): String? = runCatching { File(path).readText() }.getOrNull()
 actual fun rigListFiles(dir: String): List<String> = runCatching { File(dir).list()?.toList() ?: emptyList() }.getOrDefault(emptyList())
 actual fun rigEnsureDir(path: String): Boolean = runCatching { File(path).mkdirs() }.isSuccess
+actual fun rigDeleteFile(path: String): Boolean = runCatching { java.io.File(path).delete() }.getOrDefault(false)

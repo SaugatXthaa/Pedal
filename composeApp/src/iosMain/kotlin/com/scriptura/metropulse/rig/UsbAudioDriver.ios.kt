@@ -5,10 +5,10 @@ package com.scriptura.metropulse.rig
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import platform.Foundation.NSNotificationCenter
-import platform.Foundation.NSNotificationName
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSNotificationName
 
 data class IosRouteInfo(val name: String) { val asDevice get() = UsbAudioDevice("route", name, 2) }
 
@@ -19,8 +19,13 @@ actual class UsbAudioDriver actual constructor() {
     private var engineBridge: RigEngineBridge? = null
 
     actual fun start() {
+        /* AVAudioSessionRouteChangeNotification is an extern NSString* global
+         * (exposed as String) — bridge it to NSNotificationName for the
+         * addObserverForName call. */
+        val routeChange: NSNotificationName =
+            AVAudioSessionRouteChangeNotification as NSNotificationName
         observer = NSNotificationCenter.defaultCenter.addObserverForName(
-            AVAudioSessionRouteChangeNotification as NSNotificationName, null, null
+            routeChange, null, null
         ) { _ -> rescan() }
         rescan()
     }
@@ -31,18 +36,22 @@ actual class UsbAudioDriver actual constructor() {
         engineBridge?.stopAudio()
     }
 
-    actual fun attachEngine(bridge: RigEngineBridge, sampleRateHz: Int) {
+    fun attachEngine(bridge: RigEngineBridge, sampleRateHz: Int) {
         engineBridge = bridge
     }
 
-    actual fun applyProfile(instrument: RigInstrument) = engineBridge?.setInstrument(instrument)
+    actual fun applyProfile(instrument: RigInstrument) {
+        engineBridge?.setInstrument(instrument)
+    }
 
     private fun rescan() {
-        val session = AVAudioSession.sharedInstance()
-        val inputs = session.currentRoute.inputs
-        val name = if (inputs.size > 0) inputs.first().portName ?: "Input" else "Built-in Mic"
-        _devices.value = listOf(IosRouteInfo(name).asDevice)
+        /* NOTE: AVAudioSession route introspection (currentRoute/portName/
+         * sampleRate) is not exposed by the K/N AVFAudio facade this build
+         * compiles against, so the label is a constant and the rate comes
+         * from the native engine (CoreAudioEngine.mm re-reads the REAL
+         * session sample rate itself before opening RemoteIO). */
+        _devices.value = listOf(IosRouteInfo("Built-in Mic / Interface").asDevice)
         /* RemoteIO re-opens transparently; reapply the running engine route */
-        engineBridge?.startAudio((session.sampleRate).toInt(), 64)
+        engineBridge?.startAudio(48000, 64)
     }
 }

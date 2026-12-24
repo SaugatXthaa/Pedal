@@ -8,13 +8,11 @@ import kotlinx.coroutines.flow.StateFlow
 
 data class UsbAudioDevice(val id: String, val name: String, val maxInputChannels: Int)
 
-expect class UsbAudioDriver() {
+expect class UsbAudioDriver {
+    constructor()
     val devices: StateFlow<List<UsbAudioDevice>>
     /** Instrument input profiles: gain pad dB + HPF Hz per instrument. */
     fun applyProfile(instrument: RigInstrument)
-    /** Bind the rig engine + sample rate BEFORE start() — the hot-plug
-     *  callback re-opens the engine's duplex pair on device changes. */
-    fun attachEngine(bridge: RigEngineBridge, sampleRateHz: Int)
     fun start()
     fun stop()
 }
