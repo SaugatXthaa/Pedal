@@ -121,6 +121,11 @@ object UpdateCenter {
                 CrashBox.markStage("ota-parsed")
                 if (rels.isEmpty()) {
                     status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
+                    /* v1.39.3: mark ota-done BEFORE the early return — the
+                     * offline failure path used to leave the forensic
+                     * timeline inside the OTA window (last stage ota-parsed),
+                     * misattributing later silent kills to the network call. */
+                    CrashBox.markStage("ota-done")
                     return@withLock
                 }
                 // pick the release carrying the highest version number
@@ -134,6 +139,13 @@ object UpdateCenter {
                     release = null // nothing actionable — hide the INSTALL affordances too
                     UpdateStatus.UpToDate
                 }
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                /* v1.39.3: the caller wraps check() in withTimeoutOrNull — the
+                 * TimeoutCancellationException used to land here and be
+                 * mislabelled "couldn't reach GitHub" (and the withLock body
+                 * kept running on the IO thread). Rethrow so cancellation
+                 * behaves as cancellation. */
+                throw c
             } catch (t: Throwable) {
                 status = UpdateStatus.Failed("Couldn't reach GitHub releases — check your connection.")
             }
@@ -186,7 +198,9 @@ object UpdateCenter {
 
     private fun releaseFromObject(obj: String): AppRelease? {
         val tag = jsonStringField(obj, "tag_name") ?: return null
-        if (jsonStringField(obj, "draft") == "true") return null
+        /* v1.39.3: drafts/prereleases flag is a JSON BOOLEAN ("draft": false)
+         * — the old string-only matcher never matched it; check both shapes. */
+        if (Regex("\"draft\"\\s*:\\s*true").containsMatchIn(obj)) return null
         val body = jsonStringField(obj, "body")
         val releaseUrl = jsonStringField(obj, "html_url") ?: "https://github.com/$REPO/releases"
         // tagged releases (v1.2.1) carry the version in the tag itself;
@@ -229,10 +243,39 @@ object UpdateCenter {
 
     private fun jsonStringField(json: String, key: String): String? {
         val m = Regex("\"$key\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(json) ?: return null
-        return m.groupValues[1]
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\")
-            .replace("\\n", "\n")
+        /* v1.39.3: single-pass un-escape — the old sequential replace chain
+         * corrupted a literal \\n (escaped backslash + n) into a real
+         * newline, and dropped \r \t \/ entirely. */
+        val raw = m.groupValues[1]
+        val out = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            if (c == '\\' && i + 1 < raw.length) {
+                when (val n = raw[i + 1]) {
+                    '"' -> { out.append('"'); i += 2 }
+                    '\\' -> { out.append('\\'); i += 2 }
+                    '/' -> { out.append('/'); i += 2 }
+                    'n' -> { out.append('\n'); i += 2 }
+                    'r' -> { out.append('\r'); i += 2 }
+                    't' -> { out.append('\t'); i += 2 }
+                    'b' -> { out.append('\b'); i += 2 }
+                    'f' -> { out.append('\u000C'); i += 2 }
+                    'u' -> {
+                        if (i + 5 < raw.length + 1 && i + 6 <= raw.length) {
+                            val hex = raw.substring(i + 2, i + 6)
+                            val code = hex.toIntOrNull(16)
+                            if (code != null) { out.append(code.toChar()); i += 6 }
+                            else { out.append(n); i += 2 }
+                        } else { out.append(n); i += 2 }
+                    }
+                    else -> { out.append(n); i += 2 }
+                }
+            } else {
+                out.append(c); i++
+            }
+        }
+        return out.toString()
     }
 
     /** Slices the top-level objects out of a JSON array. String-aware: GitHub

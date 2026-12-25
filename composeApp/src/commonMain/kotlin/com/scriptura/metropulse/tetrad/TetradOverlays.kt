@@ -25,7 +25,9 @@ fun buildMainMenu(m: TetradModel, l: TetradLayout) {
     val panel = MAIN_MENU_RECT
     val contentH = menuContentHeight(rows = 11, headers = 2)
     val viewport = panel.inset(0, 8)
-    l.popover(panel)
+    // v1.39.3: tap outside the menu now closes it (the old close bands were
+    // handler-less, so taps outside did nothing at all)
+    l.popover(panel) { m.mainMenu = false }
     l.push(panel, "", Look.Panel(p.canvas, 8f))
     l.scrollers.add(TScroller(viewport) { dy ->
         m.mainMenuScroll = (m.mainMenuScroll + dy)
@@ -77,7 +79,18 @@ fun buildMainMenu(m: TetradModel, l: TetradLayout) {
         m.sceneMenuOpen = true
     }
     row("Swap Scene ${'A' + m.selectedScene}", TIcon.Swap) {
-        m.selectScene((m.selectedScene + 4) % 8)
+        /* v1.39.3: this row used to just RECALL scene+4 (label lied). It now
+         * actually swaps the selected scene's snapshot with scene+4, same as
+         * the Gig-view Swap tool. */
+        val from = m.selectedScene
+        val to = (from + 4) % 8
+        val scenes = m.scenes.toMutableList()
+        val tmp = scenes[from]
+        scenes[from] = scenes[to]
+        scenes[to] = tmp
+        m.rig.loadPreset(m.preset.copy(scenes = scenes))
+        m.rig.recallScene(from)
+        m.showToast("Scene ${'A' + from} swapped with ${'A' + to}")
     }
     row("Mappings and MIDI Out", TIcon.Midi) { m.navigate(TScreen.MAPPINGS) }
     row("Add to favorites", TIcon.Star) { m.showToast("Added to favorites") }

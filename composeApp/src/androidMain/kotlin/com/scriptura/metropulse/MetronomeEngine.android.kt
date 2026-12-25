@@ -132,7 +132,11 @@ actual class MetronomeEngine actual constructor() {
 
     private fun haltWriter() {
         stopped = true
-        writer?.let { w -> try { w.join(600) } catch (_: InterruptedException) {} }
+        /* v1.39.3: this join runs on the UI thread when the user presses
+         * play/stop — the writer reacts to `stopped` within one ~8 ms chunk
+         * (all writes are NON-BLOCKING), so 250 ms is a generous worst case;
+         * the old 600 ms join was a visible jank window on every tap. */
+        writer?.let { w -> try { w.join(250) } catch (_: InterruptedException) {} }
         writer = null
         releaseTrack()
     }
@@ -175,6 +179,20 @@ actual class MetronomeEngine actual constructor() {
 
                 while (!stopped) {
                     gen = generation
+
+                    /* v1.39.3 busy-spin fix: a FAILED rebuild leaves the track
+                     * null — every later write bailed out via `?: break` and
+                     * the loop fell straight through to re-render a full hit
+                     * (synth + filters) with NO sleep, thousands of times per
+                     * second. Back off and retry the rebuild with the same
+                     * exponential backoff the watchdog uses. */
+                    if (currentTrack() == null) {
+                        if (!rebuildAndReanchor()) {
+                            Thread.sleep(stallBackoffMs)
+                            stallBackoffMs = (stallBackoffMs * 2).coerceAtMost(5000L)
+                            continue
+                        }
+                    }
 
                     // silence up to the beat position — NON-BLOCKING writes so
                     // the loop reacts to stop / config changes within one ~8 ms
@@ -301,26 +319,33 @@ actual class MetronomeEngine actual constructor() {
         // A new pluck REPLACES the previous one: rapid string taps never
         // stack overlapping AudioTracks (same rule as the chord strum) and
         // stopReferenceTone() can always silence exactly the current ring
-        val pcm = renderPluckPcm16(freqHz, timbre)
         val gen = ++toneGen
         val prev = toneTrack
         toneTrack = null
         try { prev?.pause() } catch (_: Exception) {}
         try { prev?.release() } catch (_: Exception) {}
-        val t = try {
-            buildTrack(minBufBytes().coerceAtLeast(pcm.size * 2))
-        } catch (_: Exception) { return }
-        val ok = try { t.play(); true } catch (_: Exception) { false }
-        if (!ok) { try { t.release() } catch (_: Exception) {}; return }
-        toneTrack = t
-        try { t.write(pcm, 0, pcm.size) } catch (_: Exception) {}
-        scope.launch {
-            val durS = pcm.size / SAMPLE_RATE.toDouble()
-            delay((durS * 1000).toLong() + 200)
-            // release only if this tone is still the current one
-            if (gen == toneGen && toneTrack === t) {
-                toneTrack = null
-                try { t.release() } catch (_: Exception) {}
+        /* v1.39.3: render OFF the UI thread — the Karplus–Strong render can
+         * synthesize up to ~3.8 s of samples (plus first-use asset IO), which
+         * on the main thread froze the tuner for hundreds of ms per pluck. */
+        thread(name = "ref-tone-render") {
+            val pcm = renderPluckPcm16(freqHz, timbre)
+            if (gen != toneGen) return@thread   // superseded mid-render
+            val t = try {
+                buildTrack(minBufBytes().coerceAtLeast(pcm.size * 2))
+            } catch (_: Exception) { return@thread }
+            val ok = try { t.play(); true } catch (_: Exception) { false }
+            if (!ok) { try { t.release() } catch (_: Exception) {}; return@thread }
+            if (gen != toneGen) { try { t.release() } catch (_: Exception) {}; return@thread }
+            toneTrack = t
+            try { t.write(pcm, 0, pcm.size) } catch (_: Exception) {}
+            scope.launch {
+                val durS = pcm.size / SAMPLE_RATE.toDouble()
+                delay((durS * 1000).toLong() + 200)
+                // release only if this tone is still the current one
+                if (gen == toneGen && toneTrack === t) {
+                    toneTrack = null
+                    try { t.release() } catch (_: Exception) {}
+                }
             }
         }
     }

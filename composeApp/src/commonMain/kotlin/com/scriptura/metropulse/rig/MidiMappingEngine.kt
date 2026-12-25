@@ -94,6 +94,8 @@ class MidiMappingEngine(private val rig: LiveRigManager) {
     var onProgramChange: ((Int) -> Unit)? = null
     private fun onProgramChange(pc: Int) { onProgramChange?.invoke(pc) }
 
+    /* v1.39.3: also parse "note-<n>" keys — note bindings are stored under
+       128+note and the old parser (cc.toIntOrNull) dropped them on restore. */
     fun restoreBindings(map: Map<String, MidiBinding>) {
         _bindings.value = map.entries.mapNotNull { (cc, b) ->
             val t = when (b.kind) {
@@ -101,8 +103,11 @@ class MidiMappingEngine(private val rig: LiveRigManager) {
                 "action" -> Target.Action(b.action)
                 else -> return@mapNotNull null
             }
-            val cci = cc.toIntOrNull() ?: return@mapNotNull null
-            cci to t
+            val key = when {
+                cc.startsWith("note-") -> (cc.removePrefix("note-").toIntOrNull() ?: return@mapNotNull null) + 128
+                else -> cc.toIntOrNull() ?: return@mapNotNull null
+            }
+            key to t
         }.toMap()
     }
 }

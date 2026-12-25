@@ -102,6 +102,11 @@ fun TetradStage(
             runCatching { stack.engineBridge.startAudio(48000, 128) }
         }
         engineUp = true
+        /* v1.39.3: re-arm USB hot-plug — model.shutdown() unregisters the
+         * device callback when the stage is disposed (tab switch), and the
+         * driver's start() is idempotent now, so leaving/re-entering the
+         * pedals restores plug-and-play instead of dead device watching. */
+        runCatching { stack.usb.start() }
         stack.usb.applyProfile(model.preset.instrument)
     }
     LaunchedEffect(Unit) {
@@ -294,6 +299,66 @@ fun TetradStage(
                 scale(k, k, pivot = Offset.Zero)
             }) {
                 renderLayout(layout, model.palette, texter, pressedItem)
+            }
+        }
+    }
+}
+
+/* Orientation host for the whole app (v1.39.3 bug-hunt fix).
+ *
+ * The old FullscreenLandscape covered ONE case only — landscape pedal
+ * content arriving in a portrait window (the kt IPA). The INVERSE was
+ * broken: on the kt IPA the window follows the physical sensor while the
+ * pedals are up, and when the user left the stage (flag → portrait) with
+ * the device still held sideways, the portrait app rendered sideways/
+ * stretched in a landscape window with nothing able to rotate it back.
+ *
+ * This host always picks the right compensation for BOTH cases:
+ *   landscape content + landscape window  → render directly
+ *   landscape content + portrait window   → rotate 90° in (FullscreenLandscape)
+ *   portrait  content + landscape window  → rotate -90° in (NEW)
+ *   portrait  content + portrait window   → render directly
+ * On Android the activity itself rotates, so the direct branches run —
+ * this is a no-op there. */
+@Composable
+fun AdaptiveOrientation(landscape: Boolean, content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mw = maxWidth
+        val mh = maxHeight
+        when {
+            landscape && mw >= mh -> content()
+            landscape -> FullscreenLandscape(content)
+            mw >= mh -> PortraitInLandscape(content)
+            else -> content()
+        }
+    }
+}
+
+/** Portrait content rendered upright inside a landscape window: rotate the
+ *  content -90° (counter-clockwise, matching the sensor's clockwise flip)
+ *  and size it with swapped dimensions so it spans the window exactly.
+ *  Compose maps pointer positions through the layer transform, so taps and
+ *  the iOS edge-swipe back gesture keep working. */
+@Composable
+private fun PortraitInLandscape(content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val mw = maxWidth
+        val mh = maxHeight
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    // content sees PORTRAIT proportions (width = short edge,
+                    // height = long edge) even though the window is landscape
+                    .size(mh, mw)
+                    .graphicsLayer {
+                        rotationZ = -90f
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        // a -90° rotation about (0,0) maps (x,y)→(y,-x):
+                        // shift down by the box width to land in [0,h]×[0,w]
+                        translationY = size.width
+                    },
+            ) {
+                content()
             }
         }
     }

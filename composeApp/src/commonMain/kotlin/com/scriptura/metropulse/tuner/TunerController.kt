@@ -143,6 +143,14 @@ class TunerController(private val capture: AudioCapture) {
      * duty cycle the old render-thread pipeline had. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var analysisJob: Job? = null
+    /* v1.39.3 zombie-loop fix: analysisLoop() contains NO suspension points
+     * (capture.read is a blocking call), so analysisJob?.cancel() never
+     * lands — and because stop() then start() re-set the SAME `running`
+     * flag the old loop watched, a stop→start cycle left TWO loops draining
+     * the shared ring buffer (doubled CPU + corrupted tuner windows). Every
+     * start/stop now bumps a generation counter; the loop exits the moment
+     * its generation is stale. */
+    @Volatile private var analysisGeneration = 0
 
     @Volatile private var running = false
 
@@ -216,16 +224,19 @@ class TunerController(private val capture: AudioCapture) {
             _state.value = _state.value.copy(listening = false, error = msg)
         }
         if (ok) {
+            analysisGeneration++
+            val gen = analysisGeneration
             running = true
             resetAnalysis()
             _state.value = _state.value.copy(listening = true, error = null)
             analysisJob?.cancel()
-            analysisJob = scope.launch { analysisLoop() }
+            analysisJob = scope.launch { analysisLoop(gen) }
         }
     }
 
     fun stop() {
         if (!running) return
+        analysisGeneration++   // invalidate any loop still draining the ring
         running = false
         capture.stop()
         analysisJob?.cancel()
@@ -274,16 +285,17 @@ class TunerController(private val capture: AudioCapture) {
     }
 
     /* THE ANALYSIS LOOP — the spec's usage pattern verbatim:
-     * read chunks → ring.write → windows → engine.process → TuningResult */
-    private suspend fun analysisLoop() {
+     * read chunks → ring.write → windows → engine.process → TuningResult
+     * v1.39.3: bound to the generation that launched it (zombie-loop fix). */
+    private suspend fun analysisLoop(gen: Int) {
         val chunk = ShortArray(CHUNK_SAMPLES)
-        while (running) {
+        while (running && gen == analysisGeneration) {
             val n = capture.read(chunk)
             if (n < 0) break           // capture ended/failed
-            if (n == 0) continue
+            if (n == 0) { kotlinx.coroutines.yield(); continue }
             val windows = ring.write(chunk, 0, n)
             repeat(windows) {
-                if (!running) return
+                if (!running || gen != analysisGeneration) return
                 val window = ring.readWindow()
                 val eng = engine ?: return@repeat
                 val result = eng.process(window, capture.sampleRate)

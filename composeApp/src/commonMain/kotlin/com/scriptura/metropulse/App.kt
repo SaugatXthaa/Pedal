@@ -55,11 +55,13 @@ import com.scriptura.metropulse.core.BackStack
 import com.scriptura.metropulse.core.ne
 import com.scriptura.metropulse.core.PlatformBackHandler
 import com.scriptura.metropulse.core.ScBackHandler
+import com.scriptura.metropulse.core.setKeepScreenAwake
 import com.scriptura.metropulse.core.setLandscapeLock
 import com.scriptura.metropulse.tetrad.TetradModel
+import com.scriptura.metropulse.tetrad.TScreen
 import com.scriptura.metropulse.tetrad.TetradRigStack
 import com.scriptura.metropulse.tetrad.TetradStage
-import com.scriptura.metropulse.tetrad.FullscreenLandscape
+import com.scriptura.metropulse.tetrad.AdaptiveOrientation
 import com.scriptura.metropulse.rig.LiveRigManager
 import com.scriptura.metropulse.rig.MidiControllerDriver
 import com.scriptura.metropulse.rig.MidiMappingEngine
@@ -89,6 +91,7 @@ import com.scriptura.metropulse.ui.rememberGlassBackdrop
 import com.scriptura.metropulse.ui.SearchOverlay
 import com.scriptura.metropulse.ui.SettingsScreen
 import com.scriptura.metropulse.ui.FavoritesScreen
+import com.scriptura.metropulse.ui.ChordsScreen
 import com.scriptura.metropulse.ui.GuitarScreen
 import com.scriptura.metropulse.ui.HomeScreen
 import com.scriptura.metropulse.ui.NotesScreen
@@ -100,7 +103,9 @@ import com.scriptura.metropulse.ui.SongsScreen
 import com.scriptura.metropulse.update.BuildInfo
 import com.scriptura.metropulse.update.UpdateCenter
 import com.scriptura.metropulse.update.UpdateStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /* Scriptura — the full app, ported from the web version
  * (https://scriptura-app.onrender.com). Four bottom tabs:
@@ -121,7 +126,7 @@ private enum class AppTab(val id: String, val label: String, val nepaliLabel: St
 private enum class Overlay { NONE, FAVORITES, NOTES }
 
 /* full-screen overlays the header opens (web: settings q6, full search) */
-private enum class AppScreen { MAIN, SETTINGS, SEARCH }
+private enum class AppScreen { MAIN, SETTINGS, SEARCH, CHORDS }
 
 @Composable
 fun App() {
@@ -175,7 +180,12 @@ fun App() {
     var crashReport by remember { mutableStateOf(CrashBox.collect()) }
 
     var tab by remember { mutableStateOf(AppTab.DAILY) }
-    var guitarView by remember { mutableStateOf("tuner") }
+    /* v1.39.3: screen the pedals should open on (Home's Metronome tile
+       deep-links into the Tetrad Tempo screen — the old `guitarView` state
+       was written in three places and read in none, so the tiles silently
+       did nothing useful) */
+    var pendingTetradScreen by remember { mutableStateOf<TScreen?>(null) }
+    var chordsFull by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     // pending "open chapter" target for the Bible tab (Home → Read Chapter)
     var bibleBookId by remember { mutableStateOf<String?>(null) }
@@ -283,6 +293,13 @@ fun App() {
      *      "ota-net" → "ota-done", capped at 20 s. */
     LaunchedEffect(Unit) {
         try {
+            /* v1.39.3: re-apply the persisted Always-On Display choice — the
+             * flag dies with the process (Android FLAG_KEEP_SCREEN_ON is
+             * per-window), and the old code only set it from the toggle, so
+             * the chip showed ON while the screen timed out as usual. */
+            runCatching {
+                setKeepScreenAwake(settings.getString("always_on")?.toBooleanStrictOrNull() ?: false)
+            }
             UpdateCenter.attach(settings)
             withFrameNanos { } // resume when the first frame is produced
             CrashBox.markStage("ui-ready")
@@ -408,6 +425,15 @@ fun App() {
                                     onClose = { screen = AppScreen.MAIN },
                                     onOpenChapter = ::openChapter,
                                 )
+                                AppScreen.CHORDS -> {
+                                    // v1.39.3: the chord library became
+                                    // UNREACHABLE when the pedals took over the
+                                    // Guitar tab — Home's Chords tile routed to
+                                    // the pedal stage. It now has its own route
+                                    // (with the full-screen back layer handled).
+                                    ScBackHandler(enabled = chordsFull) { chordsFull = false }
+                                    ChordsScreen(engine, full = chordsFull, onToggleFull = { chordsFull = !chordsFull })
+                                }
                                 AppScreen.MAIN -> when (tab) {
                                     AppTab.DAILY -> HomeScreen(
                                         store,
@@ -426,8 +452,14 @@ fun App() {
                                             // (user request: playable everywhere BUT
                                             // the guitar tuner)
                                             AudioBible.pause()
-                                            guitarView = tool
-                                            tab = AppTab.GUITAR
+                                            when (tool) {
+                                                "chords" -> screen = AppScreen.CHORDS
+                                                "metronome" -> {
+                                                    pendingTetradScreen = TScreen.TEMPO
+                                                    tab = AppTab.GUITAR
+                                                }
+                                                else -> tab = AppTab.GUITAR
+                                            }
                                         },
                                     )
                                     AppTab.READ -> {
@@ -446,8 +478,34 @@ fun App() {
                                         )
                                     }
                                     AppTab.SONGS -> SongsScreen(store, dark)
-                                    AppTab.GUITAR -> FullscreenLandscape {
-                                        TetradStage(tetradModelLazy.value, tetradStackLazy.value)
+                                    AppTab.GUITAR -> {
+                                        /* v1.39.3: first-touch init runs OFF the
+                                         * composition — TetradModel's init reads
+                                         * every preset file and starts the USB/
+                                         * MIDI drivers; the old in-composition
+                                         * first access paid that price inside
+                                         * the entry frame (visible stall on
+                                         * every pedal open). The black frame
+                                         * only shows for the few ms of bring-up. */
+                                        var stageReady by remember { mutableStateOf(tetradModelLazy.isInitialized()) }
+                                        LaunchedEffect(Unit) {
+                                            withContext(Dispatchers.Default) {
+                                                tetradStackLazy.value
+                                                tetradModelLazy.value
+                                            }
+                                            pendingTetradScreen?.let { target ->
+                                                tetradModelLazy.value.navigate(target)
+                                                pendingTetradScreen = null
+                                            }
+                                            stageReady = true
+                                        }
+                                        if (stageReady) {
+                                            AdaptiveOrientation(landscape = true) {
+                                                TetradStage(tetradModelLazy.value, tetradStackLazy.value)
+                                            }
+                                        } else {
+                                            Box(Modifier.fillMaxSize().background(Color.Black))
+                                        }
                                     }
                                 }
                             }
@@ -507,7 +565,6 @@ fun App() {
                     // the tuner's microphone must own this tab — the audio
                     // bible pauses the moment the user enters the Guitar tab
                     AudioBible.pause()
-                    guitarView = "tuner"
                 }
                 overlay = Overlay.NONE
                 screen = AppScreen.MAIN

@@ -66,7 +66,9 @@ import com.scriptura.metropulse.core.encodePngBytes
 import com.scriptura.metropulse.core.saveImageBytes
 import com.scriptura.metropulse.core.scripturaTheme
 import com.scriptura.metropulse.core.shareImageBytes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /* Verse Image editor — the recording's share-as-image feature: pick verses,
  * a card theme (Light / Card stock / Parchment / Dark / Grey / Red), text
@@ -138,8 +140,9 @@ fun VerseImageEditor(
         .ifEmpty { ordered.filter { it.verse == initialVerse } }
         .ifEmpty { ordered.take(1) } // never render/share an empty card
 
-    /* Renders the exact preview card into a PNG. */
-    fun buildPng(cardWidthDp: Float): ByteArray? {
+    /* Renders the exact preview card into an ImageBitmap (PNG encode + disk
+     * IO happen OFF the UI thread at the call sites — v1.39.3). */
+    fun buildPng(cardWidthDp: Float): ImageBitmap? {
         return try {
             val d = density
             val px = d.density
@@ -226,7 +229,11 @@ fun VerseImageEditor(
                 y += (10f * px).toInt()
                 drawText(refLr, topLeft = Offset(padPx.toFloat(), y.toFloat()))
             }
-            encodePngBytes(bmp)
+            /* v1.39.3: returns the rasterized card — the PNG COMPRESS + the
+             * MediaStore write moved OFF the UI thread (a 33 MB bitmap
+             * compress used to freeze the dialog for hundreds of ms on every
+             * Share/Download tap). */
+            bmp
         } catch (_: Throwable) {
             null
         }
@@ -524,8 +531,9 @@ fun VerseImageEditor(
                             .clickable(enabled = !busy) {
                                 busy = true
                                 scope.launch {
-                                    val png = buildPng(cardWidth.value)
-                                    if (png != null) {
+                                    val bmp = buildPng(cardWidth.value)
+                                    if (bmp != null) {
+                                        val png = withContext(Dispatchers.Default) { encodePngBytes(bmp) }
                                         shareImageBytes(png, "verse-${book.id}-$chapter.png")
                                     }
                                     busy = false
@@ -548,8 +556,13 @@ fun VerseImageEditor(
                             .clickable(enabled = !busy) {
                                 busy = true
                                 scope.launch {
-                                    val png = buildPng(cardWidth.value)
-                                    if (png != null) saveImageBytes(png, "verse-${book.id}-$chapter.png")
+                                    val bmp = buildPng(cardWidth.value)
+                                    if (bmp != null) {
+                                        val png = withContext(Dispatchers.Default) { encodePngBytes(bmp) }
+                                        withContext(Dispatchers.Default) {
+                                            saveImageBytes(png, "verse-${book.id}-$chapter.png")
+                                        }
+                                    }
                                     busy = false
                                 }
                             },

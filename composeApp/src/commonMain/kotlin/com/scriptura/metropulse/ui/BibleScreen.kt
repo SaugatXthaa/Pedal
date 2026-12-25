@@ -433,7 +433,11 @@ fun BibleScreen(
             LaunchedEffect(focusVerse, verses.size) {
                 if (focusVerse > 0 && verses.isNotEmpty()) {
                     val idx = verses.indexOfFirst { it.verse == focusVerse }
-                    if (idx >= 0) listState.animateScrollToItem(idx + 2)
+                    /* v1.39.3 off-by-one: ONE header item precedes the verses,
+                     * so verse idx sits at list index idx+1 — the old idx+2
+                     * pinned the NEXT verse to the viewport top and scrolled
+                     * the target just out of view. */
+                    if (idx >= 0) listState.animateScrollToItem(idx + 1)
                 }
             }
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -483,7 +487,7 @@ fun BibleScreen(
                             )
                         }
                     } else {
-                        items(verses, key = { "${transId}-${it.verse}" }) { v ->
+                        items(verses, key = { "${transId}-${chapter}-${it.verse}" }) { v ->
                             // chapter topic (pericope section heading) — sits
                             // above its verse in EVERY translation, exactly
                             // where the print/reference editions show it
@@ -856,8 +860,15 @@ private fun VerseRow(
                             }
                             if (openRef == rk) {
                                 LaunchedEffect(rk) {
-                                    refText = BibleRepo.chapter(r.bookId, r.chapter, translation)
-                                        .firstOrNull { it.verse == r.verseStart }?.text
+                                    /* v1.39.3: chapter loads parse a whole
+                                     * bundled pack / hit the disk or network —
+                                     * the reader already runs its own loader on
+                                     * Dispatchers.Default; this path bypassed it
+                                     * and froze the reader frame on expand. */
+                                    refText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        BibleRepo.chapter(r.bookId, r.chapter, translation)
+                                            .firstOrNull { it.verse == r.verseStart }?.text
+                                    }
                                 }
                                 if (refText != null) {
                                     Text(

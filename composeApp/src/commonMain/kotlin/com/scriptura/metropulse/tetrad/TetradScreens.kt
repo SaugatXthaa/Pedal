@@ -301,26 +301,42 @@ fun buildEditorPanel(m: TetradModel, l: TetradLayout) {
         l.text(card, "No editable parameters", BODY, p.faint, Align.Center)
         return
     }
-    val rows = ((specs.size + 4) / 5).coerceIn(1, 2)
-    val cardH = rows * 109 - 2
-    l.push(TRect(card.x, card.y, card.w, cardH), "", Look.Panel(CARD_GREY, 8f))
+    /* v1.39.3 — 31 catalog modules (incl. the .nam capture host) carry 12
+       params and the old card hard-capped at 2 rows × 5 = 10 knobs: their
+       last knobs (e.g. TILT/MIX on neural captures) were invisible and
+       untunable. The card now renders EVERY param row and SCROLLS when the
+       rows exceed the available height, exactly like the menus do. */
+    val rows = ((specs.size + 4) / 5).coerceIn(1, 4)
+    val contentH = rows * 109 - 2
+    val viewH = minOf(contentH, card.h)
+    val viewport = TRect(card.x, card.y, card.w, viewH)
+    l.push(viewport, "", Look.Panel(CARD_GREY, 8f))
+    if (contentH > card.h) {
+        l.scrollers.add(TScroller(viewport) { dy ->
+            m.editorParamScroll = (m.editorParamScroll + dy)
+                .coerceIn(0f, (contentH - card.h).toFloat())
+        })
+    }
+    val sc = m.editorParamScroll.toInt()
     /* five columns stretch to the full (widened) card instead of a fixed
        157 px pitch — knobs keep their internal geometry (dial anchored to
        each cell's right edge) and the row spans edge to edge */
     val colW = card.w / 5
-    // dividers
-    val n = minOf(specs.size, 10)
+    val n = specs.size
+    // dividers (clipped to the viewport)
     for (i in 0 until n) {
         val colIdx = i % 5
         val rowIdx = i / 5
         if (colIdx > 0) {
-            l.push(TRect(card.x + colIdx * colW - 1, card.y + rowIdx * 109 + 15, 1, 78), "", Look.Bar(p.divider, 0f))
+            val d = TRect(card.x + colIdx * colW - 1, card.y + rowIdx * 109 + 15 - sc, 1, 78)
+            if (d.intersect(viewport) != null) l.push(d, "", Look.Bar(p.divider, 0f))
         }
     }
     for (i in 0 until n) {
         val colIdx = i % 5
         val rowIdx = i / 5
-        val cell = TRect(card.x + colIdx * colW, card.y + rowIdx * 109, colW - 1, 107)
+        val cell = TRect(card.x + colIdx * colW, card.y + rowIdx * 109 - sc, colW - 1, 107)
+        if (cell.intersect(viewport) == null) continue
         val spec = specs[i]
         val pos = m.paramPos(lane, col, spec)
         val value = m.paramValue(lane, col, spec)
@@ -373,7 +389,12 @@ private fun drawBypassedGlyph(l: TetradLayout, x: Int, y: Int, hue: Color, p: Te
 
 /* ── scene dropdown (grid header popover) ──────────────────────────── */
 private fun buildSceneMenu(m: TetradModel, l: TetradLayout, p: TetradPalette) {
-    l.popover(SCENE_MENU_RECT)
+    // v1.39.3: tap outside the panel now closes the menu (dismiss wired into
+    // the popover bands; also cancels a pending scene-copy arm)
+    l.popover(SCENE_MENU_RECT) {
+        m.sceneMenuOpen = false
+        m.sceneMenuCopy = false
+    }
     val title = if (m.sceneMenuCopy) "Copy Scene ${'A' + m.selectedScene} into" else "Scenes"
     l.push(SCENE_MENU_RECT, "", Look.Panel(SCENE_MENU_FILL, 10f))
     for (i in 0 until 8) {

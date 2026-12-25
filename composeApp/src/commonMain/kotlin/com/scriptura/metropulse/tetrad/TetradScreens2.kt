@@ -282,7 +282,9 @@ fun buildTempo(m: TetradModel, l: TetradLayout) {
     l.control(TRect(panel.x + 3 * colW, panel.y, colW, 107), "VOLUME", Look.Knob("VOLUME",
         (m.clickVolume * 100).toInt().toString(), "%", p.accent, m.clickVolume.toFloat(),
         false, false, false, false),
-        onDrag = { dx, dy -> m.clickVolume = (m.clickVolume + (dx - dy) / 160.0).coerceIn(0.0, 1.0) }, dragLock = true)
+        /* v1.39.3: routes through the model — applies to the RUNNING click
+           and persists (the old knob mutated state only) */
+        onDrag = { dx, dy -> m.changeClickVolume(m.clickVolume + (dx - dy) / 160.0) }, dragLock = true)
     val muteCell = TRect(panel.x + 4 * colW, panel.y, colW, 107)
     l.control(muteCell, "MUTE", Look.Knob("MUTE", "", null, p.danger, 0f, false, false, false, false, switchCell = true),
         onTap = { m.toggleMetronome() })
@@ -291,15 +293,15 @@ fun buildTempo(m: TetradModel, l: TetradLayout) {
     val tsCell = TRect(panel.x, panel.y + 109, colW, 107)
     l.text(TRect(tsCell.x + 10, tsCell.y + 6, 137, 28), "T/SIGNATURE", BODY, p.text)
     l.control(TRect(tsCell.x + 10, tsCell.bottom - 48, 137, 36), "Beats", Look.Bar(Color.Transparent, 0f)) {
-        m.beats = if (m.beats >= 12) 2 else m.beats + 1
-        if (m.metronomePlaying) m.metronome?.update(m.metronomeConfig())
+        /* v1.39.3: persists + updates the running metronome via the model */
+        m.changeBeats(if (m.beats >= 12) 2 else m.beats + 1)
     }
     l.push(TRect(tsCell.x + 10, tsCell.bottom - 48, 137, 36), "", Look.DropdownField("${m.beats}/4"))
     val soundCell = TRect(panel.x + colW, panel.y + 109, colW, 107)
     l.text(TRect(soundCell.x + 10, soundCell.y + 6, 137, 28), "SOUND", BODY, p.text)
     l.control(TRect(soundCell.x + 10, soundCell.bottom - 48, 137, 36), "Sound", Look.Bar(Color.Transparent, 0f)) {
-        m.clickSound = (m.clickSound + 1) % ClickTypeCount
-        if (m.metronomePlaying) m.metronome?.update(m.metronomeConfig())
+        /* v1.39.3: persists + updates the running metronome via the model */
+        m.cycleClickSound()
     }
     l.push(TRect(soundCell.x + 10, soundCell.bottom - 48, 137, 36), "",
         Look.DropdownField(clickTypeName(m.clickSound)))
@@ -478,7 +480,7 @@ private fun buildCaptionRowMenu(m: TetradModel, l: TetradLayout, p: TetradPalett
     }
     val h = 48 + rows.size * 52 + 12
     val menu = TRect(RX(254), 16, 230, h)
-    l.popover(menu)
+    l.popover(menu) { m.rowMenu = null }   // v1.39.3: tap-outside closes
     l.push(menu, "", Look.Panel(p.canvas, 8f))
     l.text(TRect(menu.x + 16, menu.y + 12, menu.w - 32, 26), caption, MEDIUM_BOLD, p.text)
     var y = menu.y + 48
@@ -495,7 +497,7 @@ private fun buildCaptionRowMenu(m: TetradModel, l: TetradLayout, p: TetradPalett
 private fun buildPresetRowMenu(m: TetradModel, l: TetradLayout, p: TetradPalette) {
     /* right-anchored so the widened canvas keeps it flush with the header ✓ */
     val menu = TRect(RX(294), 16, 270, 420)
-    l.popover(menu)
+    l.popover(menu) { m.rowMenu = null }   // v1.39.3: tap-outside closes
     l.push(menu, "", Look.Panel(p.canvas, 8f))
     val (idx, entryAny) = m.rowMenu!!
     val entry = entryAny as PresetEntry
@@ -621,7 +623,7 @@ private fun groupIcon(g: String): TIcon = when (g) {
 
 private fun buildGroupMenu(m: TetradModel, l: TetradLayout, p: TetradPalette) {
     val menu = TRect(8, 8, 256, 60 * SETTINGS_GROUPS.size + 8)
-    l.popover(menu)
+    l.popover(menu) { m.rowMenu = null }   // v1.39.3: tap-outside closes
     l.push(menu, "", Look.Panel(p.canvas, 8f))
     var y = menu.y + 4
     for (g in SETTINGS_GROUPS) {
@@ -865,7 +867,11 @@ fun buildMappings(m: TetradModel, l: TetradLayout) {
         m.midiEngine.toggleLearn()
         m.showToast(if (m.midiEngine.learnArmed.value) "Move a control, then send a CC" else "MIDI learn cancelled")
     }
-    val bindings = m.midiEngine.bindings.value
+    /* v1.39.3: read the Compose-observed mirrors (TetradModel.midiBindings /
+       .midiLearn) — the raw StateFlows are NOT observed by Compose, so the
+       list and the Listening line never repainted on a quiet rig */
+    val bindings = m.midiBindings
+    val learnArmed = m.midiLearn
     val list = TRect(8, 88, T_WIDTH - 16, 384)
     if (bindings.isEmpty()) {
         l.text(list, "No mappings yet — press ADD and move a knob or send a CC.", BODY, p.faint, Align.Center)
@@ -891,7 +897,7 @@ fun buildMappings(m: TetradModel, l: TetradLayout) {
         l.push(TRect(row.right - 48 + 12, row.cy.toInt() - 12, 24, 24), "", Look.Glyph(TIcon.Trash, 24, p.faint))
         y += 72
     }
-    if (m.midiEngine.learnArmed.value) {
+    if (learnArmed) {
         l.text(TRect(16, 56, 600, 22), "Listening… send a MIDI CC to map it.", BODY, p.accent)
     }
 }

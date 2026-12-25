@@ -91,12 +91,9 @@ fun SettingsScreen(
     }
 
     // keep the status line fresh while the updates sheet is open
-    LaunchedEffect(showUpdates) {
-        while (showUpdates) {
-            updateTick++
-            kotlinx.coroutines.delay(800)
-        }
-    }
+    /* v1.39.3: the 800 ms polling loop was REMOVED — UpdateCenter.status is
+     * already Compose-observed state, so the poll only forced a full-screen
+     * recomposition ~1.25×/s for nothing. */
 
     Column(
         Modifier

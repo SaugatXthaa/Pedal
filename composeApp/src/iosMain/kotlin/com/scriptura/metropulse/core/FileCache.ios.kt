@@ -53,10 +53,17 @@ actual fun cacheDeleteFile(name: String) {
 
 actual fun cacheBinaryPath(name: String): String? = cachePath(name)
 
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 actual fun cacheFileExists(name: String): Boolean = runCatching {
     val path = cachePath(name) ?: return false
-    NSFileManager.defaultManager.fileExistsAtPath(path) &&
-        (NSData.create(contentsOfFile = path)?.length ?: 0uL) > 0uL
+    /* v1.39.3: attributesOfItemAtPath size check — the old body loaded the
+     * ENTIRE multi-MB MP3 into memory (NSData.create(contentsOfFile:)) just
+     * to test existence, on every AudioBible guard call. */
+    val fm = NSFileManager.defaultManager
+    if (!fm.fileExistsAtPath(path)) return false
+    val attrs = fm.attributesOfItemAtPath(path, null)
+    val size = attrs?.get(platform.Foundation.NSFileSize) as? ULong ?: 0uL
+    size > 0uL
 }.getOrNull() ?: false
 
 @OptIn(ExperimentalForeignApi::class)

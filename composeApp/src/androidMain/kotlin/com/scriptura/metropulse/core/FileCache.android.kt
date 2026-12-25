@@ -42,16 +42,22 @@ actual suspend fun httpDownloadToFile(
     name: String,
     onProgress: (Float) -> Unit,
 ): Boolean = withContext(Dispatchers.IO) {
-    runCatching {
-        val f = File(AppContext.get().cacheDir, name)
-        val tmp = File(AppContext.get().cacheDir, "$name.part")
+    /* v1.39.3: explicit cleanup — an exception mid-download (network drop,
+     * swallowed CancellationException inside the old runCatching) left the
+     * .part temp file orphaned in cacheDir forever. */
+    val f = File(AppContext.get().cacheDir, name)
+    val tmp = File(AppContext.get().cacheDir, "$name.part")
+    try {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 60_000
         c.instanceFollowRedirects = true
         c.setRequestProperty("User-Agent", "MetroPulse-AudioBible/1.0")
         val code = c.responseCode
-        if (code !in 200..299) return@runCatching false
+        if (code !in 200..299) {
+            tmp.delete()
+            return@withContext false
+        }
         val total = c.contentLengthLong // -1 when unknown
         c.inputStream.use { input ->
             tmp.outputStream().use { out ->
@@ -70,7 +76,7 @@ actual suspend fun httpDownloadToFile(
         // download must never be cached as a playable file
         if (tmp.length() < 100_000) {
             tmp.delete()
-            return@runCatching false
+            return@withContext false
         }
         if (!tmp.renameTo(f)) {
             f.outputStream().use { out -> tmp.inputStream().use { it.copyTo(out) } }
@@ -78,5 +84,11 @@ actual suspend fun httpDownloadToFile(
         }
         onProgress(1f)
         true
-    }.getOrNull() ?: false
+    } catch (c: kotlinx.coroutines.CancellationException) {
+        tmp.delete()
+        throw c
+    } catch (_: Throwable) {
+        tmp.delete()
+        false
+    }
 }

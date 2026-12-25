@@ -391,8 +391,11 @@ private fun NotchDivider(palette: MetroPalette, onGear: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(46.dp).padding(top = 2.dp)) {
         Canvas(Modifier.fillMaxSize()) {
             val u = size.width / 390f
-            val y = 0.5f
-            val dipDepth = 34f
+            /* v1.39.3: scale the DIP by the same unit as the horizontal
+               geometry — the raw-pixel 34 made the notch only ~12 dp deep on
+               480-dpi screens (one third of the design). */
+            val y = 0.5f * 1.dp.toPx()
+            val dipDepth = 34.dp.toPx()
             val p = Path()
             p.moveTo(0f, y)
             p.lineTo(130f * u, y)

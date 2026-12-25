@@ -129,6 +129,10 @@ class TetradModel(
     var presetsSidebarScroll by mutableStateOf(0f)
     var presetsListScroll by mutableStateOf(0f)
     var settingsMenuScroll by mutableStateOf(0f)
+    /* v1.39.3: block-editor parameter card — 31 catalog modules (incl. the
+     * .nam capture host) carry 12 params and the old fixed 2-row card could
+     * only ever show 10, so their last knobs were invisible and untunable */
+    var editorParamScroll by mutableStateOf(0f)
 
     /* io / settings / mappings */
     var ioTab by mutableStateOf(0)
@@ -267,6 +271,7 @@ class TetradModel(
         selectedSlot = lane to col
         editorTab = 0
         focusedKnob = -1
+        editorParamScroll = 0f
         rig.selectSlot(lane, col)
     }
 
@@ -348,10 +353,15 @@ class TetradModel(
     }
 
     fun loadPreset(entry: PresetEntry) {
-        val ok = if (entry.factory) {
-            FactoryPresets.all.firstOrNull { it.id == entry.id }?.let { rig.loadPreset(it); true } ?: false
-        } else repository.loadIntoLive(entry.id)
+        /* v1.39.3: resolve the preset object directly so its saved MIDI-learn
+         * bindings (midiMap) are restored into the mapping engine — the old
+         * path loaded the rig state but silently dropped every mapping. */
+        val loaded = if (entry.factory) {
+            FactoryPresets.all.firstOrNull { it.id == entry.id }
+        } else repository.loadPreset(entry.id)
+        val ok = if (loaded != null) { rig.loadPreset(loaded); true } else false
         if (ok) {
+            midiEngine.restoreBindings(loaded?.midiMap ?: emptyMap())
             selectedSlot = null
             dirty = false
             showToast("Loaded ${entry.title}")
@@ -368,6 +378,7 @@ class TetradModel(
             midiMap = emptyMap(),
         )
         rig.loadPreset(base)
+        midiEngine.restoreBindings(emptyMap())
         repository.savePreset(base)
         selectedSlot = null
         dirty = false
@@ -377,7 +388,8 @@ class TetradModel(
 
     fun saveAs(name: String, slotIndex: Int?) {
         val id = uniqueId()
-        val p = preset.copy(id = id, title = name)
+        /* v1.39.3: persist the live MIDI-learn bindings with the preset */
+        val p = preset.copy(id = id, title = name, midiMap = bindingsForPreset())
         repository.savePreset(p)
         rig.loadPreset(p)
         dirty = false
@@ -389,7 +401,7 @@ class TetradModel(
     fun saveToSlot(slotIndex: Int, name: String) {
         val existing = presets.getOrNull(slotIndex)
         if (existing != null && !existing.factory) {
-            val p = preset.copy(id = existing.id, title = name)
+            val p = preset.copy(id = existing.id, title = name, midiMap = bindingsForPreset())
             repository.savePreset(p)
             rig.loadPreset(p)
             dirty = false
@@ -431,8 +443,13 @@ class TetradModel(
     }
 
     fun commitSceneDraft() {
-        // store the CURRENT chain state into the scene slot with the new name
-        rig.recallScene(draftSceneIdx)
+        // store the CURRENT chain state into the scene slot with the new name.
+        // v1.39.3 bug-hunt fix: the old code called rig.recallScene(draftSceneIdx)
+        // FIRST — that loaded the scene's OLD snapshot over the live chain,
+        // destroying the user's current edits, and storeScene then wrote that
+        // old content straight back (scene never changed + live chain lost).
+        // storeScene() alone snapshots the live lanes into the slot and marks
+        // it active — exactly what "SAVE" must do.
         rig.storeScene(draftSceneIdx)
         // rename: RigScene name is immutable in the snapshot API — rewrite via preset copy
         val scenes = preset.scenes.toMutableList()
@@ -478,9 +495,16 @@ class TetradModel(
                 engineBridge.looperSetPlayback(loopReverse, loopHalf)
                 showToast(if (loopHalf) "Half Speed ON" else "Half Speed OFF")
             }
+            /* v1.39.3: OVERDUB now behaves like every looper — toggles
+             * PLAY↔OVERDUB and arms from REC. The old mapping sent a tap
+             * while PLAYING straight to STOPPED. */
             4 -> rig.transportAction(
-                if (transport.value == LiveRigManager.Transport.REC) LiveRigManager.Transport.OVERDUB
-                else LiveRigManager.Transport.STOPPED
+                when (transport.value) {
+                    LiveRigManager.Transport.OVERDUB -> LiveRigManager.Transport.PLAY
+                    LiveRigManager.Transport.PLAY -> LiveRigManager.Transport.OVERDUB
+                    LiveRigManager.Transport.REC -> LiveRigManager.Transport.OVERDUB
+                    LiveRigManager.Transport.STOPPED -> LiveRigManager.Transport.STOPPED
+                }
             )
             5 -> rig.transportAction(
                 if (transport.value == LiveRigManager.Transport.PLAY) LiveRigManager.Transport.STOPPED
@@ -495,9 +519,12 @@ class TetradModel(
                 val undone = engineBridge.looperUndo(false)
                 showToast(if (undone) "Looper: Undo" else "Nothing to undo")
             }
+            /* 0/1/3 — the native engine exposes no duplicate/one-shot/punch-in
+             * entry point; the tiles allocate the loop buffer and say so
+             * honestly instead of pretending the action fired. */
             else -> {
                 if (loopSeconds.value <= 0.5) rig.allocateLoop(60.0)
-                showToast("Looper: ${listOf("Duplicate", "One Shot", "Half Speed", "Punch In", "Overdub", "Play", "Reverse", "Undo")[action]}")
+                showToast("Looper: ${listOf("Duplicate", "One Shot", "Half Speed", "Punch In", "Overdub", "Play", "Reverse", "Undo")[action]} — buffer armed")
             }
         }
         dirty = true
@@ -534,19 +561,60 @@ class TetradModel(
     }
 
     fun tapTempo() {
-        val now = nowMs()
-        val last = lastTapMs
-        lastTapMs = now
-        if (last > 0 && now - last < 2500) {
-            val interval = (now - last).toFloat()
-            changeBpm((60000f / interval).toInt())
-        }
+        /* v1.39.3: delegate to the rig's 4-tap averaging tap tempo — the old
+         * local single-interval estimate jumped the BPM wildly and skipped
+         * the DIG_DELAY time-sync the engine-side implementation carries. */
+        val bpm = rig.tapTempo() ?: return
+        if (metronomePlaying) metronome?.update(metronomeConfig())
+        saveUiPrefs()
     }
     private var lastTapMs = 0L
 
     /* ── tuner ─────────────────────────────────────────────────────── */
     fun changeTunerRef(v: Float) {
         tunerRef = v.coerceIn(430f, 450f)
+    }
+
+    /* ── MIDI learn bindings (MAPPINGS screen) ─────────────────────── */
+    /* v1.39.3: the MAPPINGS screen read MidiMappingEngine.bindings/.learnArmed
+     * StateFlows DIRECTLY during composition — Compose does not observe
+     * StateFlow.value, so on a quiet rig (no meter jitter) the list and the
+     * "Listening…" line never repainted. These Compose-observed mirrors are
+     * refreshed by the stage poll (~20 Hz). */
+    var midiBindings by mutableStateOf<Map<Int, MidiMappingEngine.Target>>(emptyMap())
+        private set
+    var midiLearn by mutableStateOf(false)
+        private set
+
+    /** Serialise the live MIDI-learn bindings into the preset's midiMap. */
+    fun bindingsForPreset(): Map<String, MidiBinding> =
+        midiBindings.entries.associate { (k, t) ->
+            val key = if (k >= 128) "note-${k - 128}" else k.toString()
+            key to when (t) {
+                is MidiMappingEngine.Target.Knob -> MidiBinding("knob", t.lane, t.slot, t.param, "")
+                is MidiMappingEngine.Target.Action -> MidiBinding("action", -1, -1, "", t.name)
+            }
+        }
+
+    /** Live click-volume change: applies to the RUNNING metronome too and
+     *  persists (the old Tempo knob only mutated state — the change reached
+     *  the engine on the next start, and was lost on restart). */
+    fun changeClickVolume(v: Double) {
+        clickVolume = v.coerceIn(0.0, 1.0)
+        if (metronomePlaying) metronome?.update(metronomeConfig())
+        saveUiPrefs()
+    }
+
+    fun changeBeats(v: Int) {
+        beats = v
+        if (metronomePlaying) metronome?.update(metronomeConfig())
+        saveUiPrefs()
+    }
+
+    fun cycleClickSound() {
+        clickSound = (clickSound + 1) % ClickTypeCount
+        if (metronomePlaying) metronome?.update(metronomeConfig())
+        saveUiPrefs()
     }
 
     /* ── persistence (theme, swatches, click prefs) ────────────────── */
@@ -609,6 +677,10 @@ class TetradModel(
             presetRev++
         }
         if (metronomePlaying) beatDots = metronomeProvider()?.beat?.value ?: -1
+        /* v1.39.3: refresh the Compose-observed MIDI-learn mirrors the
+         * MAPPINGS screen reads (the StateFlows themselves are unobserved) */
+        midiBindings = midiEngine.bindings.value
+        midiLearn = midiEngine.learnArmed.value
         pollUsb()
     }
 

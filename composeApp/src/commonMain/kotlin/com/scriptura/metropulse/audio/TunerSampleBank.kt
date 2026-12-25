@@ -67,15 +67,21 @@ object TunerSampleBank {
     fun freqOf(note: String, octave: Int): Double =
         440.0 * 2.0.pow((midiOf(note, octave) - 69) / 12.0)
 
-    private val cache = mutableMapOf<String, ShortArray?>()
+    /* v1.39.3: the cache was a plain HashMap written from BOTH the main
+       thread (tuner reference tones) and Dispatchers.Default (chord strums)
+       — a data race that could corrupt the map. Compose snapshot state is
+       thread-safe on every target (atomic per-snapshot writes), so it guards
+       the swap without extra dependencies. */
+    private val cache = androidx.compose.runtime.mutableStateOf<Map<String, ShortArray?>>(emptyMap())
 
     /** The recorded PCM (44.1 kHz mono 16-bit LE) for a bundled note, or null. */
     fun sample(set: String, note: String, octave: Int): ShortArray? {
         val key = "$set|$note|$octave"
-        if (cache.containsKey(key)) return cache[key]
+        val current = cache.value
+        if (current.containsKey(key)) return current[key]
         val bytes = bundledBinaryAsset("tuner/${set}_${note}${octave}.pcm")
         val pcm = bytes?.let(::pcm16FromBytes)
-        cache[key] = pcm
+        cache.value = cache.value + (key to pcm)
         return pcm
     }
 

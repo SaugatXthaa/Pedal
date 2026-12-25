@@ -127,8 +127,14 @@ class TetradLayout {
         layer = items.size
     }
 
-    /** Popover layer: taps outside `panel` close it. */
-    fun popover(panel: TRect) {
+    /** Popover layer: taps outside `panel` close it.
+     *  v1.39.3 bug-hunt fix: the CLOSE bands were pushed WITHOUT a tap
+     *  handler, so hit() looked straight through them (they carry no
+     *  onTap/onDrag/tag) and a tap outside the popover did NOTHING at all —
+     *  the scene menu / ⋮ menus / settings group picker could only ever be
+     *  closed via their toggle button, which read as "the UI is frozen".
+     *  The bands now carry the caller's dismiss callback. */
+    fun popover(panel: TRect, onDismiss: () -> Unit) {
         layer = items.size
         val w = T_WIDTH; val h = T_HEIGHT
         val top = panel.y.coerceIn(0, h); val bottom = panel.bottom.coerceIn(0, h)
@@ -140,7 +146,7 @@ class TetradLayout {
         for (b in bands) {
             if (b[2] - b[0] >= 40 && b[3] - b[1] >= 40) {
                 control(TRect(b[0], b[1], b[2] - b[0], b[3] - b[1]), "CLOSE",
-                    Look.Bar(Color(0, 0, 0, 0), 0f))
+                    Look.Bar(Color(0, 0, 0, 0), 0f), onTap = onDismiss)
             }
         }
     }

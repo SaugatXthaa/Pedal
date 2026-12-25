@@ -209,10 +209,18 @@ actual class AudioCapture actual constructor() : AudioChunkSource {
     private fun stopLocked() {
         stopGeneration++
         stopped = true
-        reader?.let { try { it.join(150) } catch (_: InterruptedException) {} }
+        /* v1.39.3: the reader can be BLOCKED inside the native AudioRecord
+         * read (dead mic route) — releasing the record under a live reader
+         * is a native use-after-free (SIGSEGV). Give it 500 ms; if it is
+         * still stuck, leave the AudioRecord unreleased rather than crash —
+         * the reader loop exits on its next unblock and finalizes it. */
+        reader?.let { try { it.join(500) } catch (_: InterruptedException) {} }
+        val readerAlive = reader?.isAlive == true
         reader = null
-        record?.let { try { it.stop(); it.release() } catch (_: Exception) {} }
-        record = null
+        if (!readerAlive) {
+            record?.let { try { it.stop(); it.release() } catch (_: Exception) {} }
+            record = null
+        }
         queue.clear()
         leftover = null
         leftoverPos = 0

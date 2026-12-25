@@ -3,6 +3,7 @@ package com.scriptura.metropulse.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -250,7 +252,16 @@ fun ScSheet(open: Boolean, onDismiss: () -> Unit, title: String?, content: @Comp
                     Modifier
                         .fillMaxWidth()
                         .background(scColors().background.copy(alpha = 0.72f))
-                        .clickable(enabled = false) {}
+                        /* v1.39.3: CONSUME taps inside the sheet — the old
+                         * `clickable(enabled = false) {}` installed NO pointer
+                         * handling at all, so taps on the sheet's blank/text
+                         * areas bubbled to the scrim and dismissed the sheet
+                         * mid-read (e.g. the App Updates sheet closing when
+                         * tapping its explanation text). */
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
                         .heightIn(max = 460.dp)
                         .verticalScroll(rememberScrollState())
                         .navigationBarsPadding()

@@ -109,16 +109,17 @@ internal const val ORIENTATION_CHANGED_NOTIFICATION = "mp_orientation_changed"
 actual fun setLandscapeLock(enabled: Boolean) {
     runCatching {
         val d = NSUserDefaults.standardUserDefaults
-        // only touch the default when the value actually changes — every
-        // write posts a didChange notification and each one used to trigger
-        // a redundant rotation pass on the Swift side
+        // v1.39.3: the notification lives INSIDE the change guard — the old
+        // code posted mp_orientation_changed on EVERY tab switch even when
+        // the flag had not changed, so each Daily→Bible→Songs hop still ran
+        // a full Swift rotation pass (requestGeometryUpdate + re-query).
         if (d.boolForKey(LANDSCAPE_LOCK_KEY) != enabled) {
             d.setBool(enabled, forKey = LANDSCAPE_LOCK_KEY)
-        }
-        dispatch_async(dispatch_get_main_queue()) {
-            NSNotificationCenter.defaultCenter.postNotificationName(
-                ORIENTATION_CHANGED_NOTIFICATION, null,
-            )
+            dispatch_async(dispatch_get_main_queue()) {
+                NSNotificationCenter.defaultCenter.postNotificationName(
+                    ORIENTATION_CHANGED_NOTIFICATION, null,
+                )
+            }
         }
     }
 }

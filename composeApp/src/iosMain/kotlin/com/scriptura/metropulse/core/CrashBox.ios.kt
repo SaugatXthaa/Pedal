@@ -261,6 +261,10 @@ actual object CrashBox {
             d.removeObjectForKey(KEY_HB_PREV)
             d.removeObjectForKey(KEY_HIST)
             d.removeObjectForKey(KEY_HIST_PREV)
+            /* v1.39.3: consume the one-off maps-demo marker too — the stale
+             * "Maps demo region seeding" evidence from an old run kept
+             * resurfacing in every future crash/kill report. */
+            d.removeObjectForKey("mp_map_demo")
             d.setObject("suspended", KEY_PREV_STAGE) // consumed — no repeat banner
             d.synchronize()
         }

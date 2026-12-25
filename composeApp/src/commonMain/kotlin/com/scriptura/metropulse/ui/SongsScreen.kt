@@ -215,6 +215,14 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
             .entries.sortedWith(compareBy({ it.key == "No artist listed" }, { it.key }))
             .map { it.key }
     }
+    /* v1.39.3: precomputed per-artist song counts — every visible artist row
+       used to scan the ENTIRE song list on every recomposition (scroll,
+       search typing) = O(rows × songs) per frame on the UI thread. */
+    val artistCounts = remember(songs) {
+        songs.filter { it.book == "songs" || it.book == "english" || it.book == "tagalog" }
+            .flatMap { it.artists.ifEmpty { listOf("No artist listed") } }
+            .groupingBy { it }.eachCount()
+    }
 
     val title: String = when (mode) {
         "all" -> ne("All Songs", "सबै भजनहरू")
@@ -344,7 +352,7 @@ fun SongsScreen(store: ScripturaStore, dark: Boolean) {
                             Column(Modifier.weight(1f)) {
                                 Text(a, fontFamily = ScBody, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = scColors().foreground)
                                 Text(
-                                    "${songs.count { (it.book == "songs" || it.book == "english" || it.book == "tagalog") && (it.artists.contains(a) || (a == "No artist listed" && it.artists.isEmpty())) }} songs",
+                                    "${artistCounts[a] ?: 0} songs",
                                     fontFamily = ScBody, fontSize = 12.5.sp, color = scColors().mutedFg,
                                 )
                             }

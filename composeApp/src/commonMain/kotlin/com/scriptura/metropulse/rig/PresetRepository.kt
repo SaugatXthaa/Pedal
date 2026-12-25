@@ -27,8 +27,12 @@ class PresetRepository(private val rig: LiveRigManager) {
     fun loadPreset(id: String): RigPreset? =
         rigReadText("$dir/$id.json")?.let { runCatching { json.decodeFromString<RigPreset>(it) }.getOrNull() }
 
+    /* v1.39.3: skip dot-files — the Tetrad UI prefs live in this directory as
+       .tetrad-ui.json and used to surface as a bogus ".tetrad-ui" preset
+       entry (wrong bank math, "Could not load preset" on tap). */
     fun listPresetIds(): List<String> =
-        rigListFiles(dir).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.sorted()
+        rigListFiles(dir).filter { it.endsWith(".json") && !it.startsWith(".") }
+            .map { it.removeSuffix(".json") }.sorted()
 
     fun loadIntoLive(id: String): Boolean {
         val p = loadPreset(id) ?: return false
