@@ -158,12 +158,24 @@ class TetradLayout {
         push(bounds, text, Look.Paragraph(font, color, maxLines))
     }
 
-    /** Hit test: topmost layer wins, topmost item within it wins. */
+    /** Hit test: topmost INTERACTIVE layer wins, topmost item within it wins.
+     *  v1.39.2 — "still not selecting anything no cabs, no amps, effects":
+     *  every builder draws its row's label/icon AFTER the control, so the
+     *  decorative text item landed on top of the tap area and the old
+     *  topmost-any-item rule returned that text (onTap = null) — the tap
+     *  died. Hit-testing now looks THROUGH handler-less decorative items
+     *  (push/text/panel/glyph/veil/scrim) and returns the topmost item that
+     *  actually carries a handler (onTap/onDrag/onLongPress/tag). */
     fun hit(x: Float, y: Float): TItem? {
         for (i in items.indices.reversed()) {
             val item = items[i]
             if (i < layer) continue
-            if (item.bounds.contains(x, y)) return item
+            if (item.bounds.contains(x, y)) {
+                if (item.onTap == null && item.onDrag == null &&
+                    item.onLongPress == null && item.tag == null
+                ) continue
+                return item
+            }
         }
         return null
     }

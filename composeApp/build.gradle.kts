@@ -171,14 +171,20 @@ android {
     }
 
     // ── Full Rig native DSP core (C++17, RT-safe) ────────────────────
-    externalNativeBuild {
-        cmake {
-            path = file("../native-dsp/CMakeLists.txt")
-            version = "3.22.1"
+    // CI always builds it. `-PnoNative` skips the external build for local
+    // emulator/UI verification where the NDK doesn't fit — RigEngineBridge
+    // degrades to a silent no-op engine (lib load is guarded, see
+    // RigEngineJni.kt), so every picker/knob/layout interaction still runs.
+    if (!project.hasProperty("noNative")) {
+        externalNativeBuild {
+            cmake {
+                path = file("../native-dsp/CMakeLists.txt")
+                version = "3.22.1"
+            }
         }
-    }
-    defaultConfig {
-        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared") } }
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        defaultConfig {
+            externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared") } }
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        }
     }
 }

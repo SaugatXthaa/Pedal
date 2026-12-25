@@ -149,7 +149,14 @@ fun TetradStage(
         val currentTx by rememberUpdatedState(tx)
 
         val gesture = Modifier.pointerInput(Unit) {
-            val dragSlop = 10f
+            /* touch slop in PHYSICAL px, straight from the platform:
+             * the old hardcoded 10 px sat BELOW the platform touch slop
+             * (≈21 px on a 480-dpi phone), so normal fingertip wobble
+             * crossed it instantly — every tap became a "drag" and the
+             * release branch suppressed the tap. That is the mechanical
+             * root of "cannot choose anything, no cabs, no amps, effects":
+             * NOTHING fired unless the finger lifted perfectly still. */
+            val slopPx = viewConfiguration.touchSlop
             val longPressMs = 750L
             awaitEachGesture {
                 val layout = currentLayout
@@ -179,7 +186,7 @@ fun TetradStage(
                             if (!change.pressed) break
                             val delta = change.positionChange()
                             totalDx += delta.x; totalDy += delta.y
-                            if (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop) moved = true
+                            if (abs(totalDx) > slopPx || abs(totalDy) > slopPx) moved = true
                         }
                         moved
                     }
@@ -211,19 +218,25 @@ fun TetradStage(
                          * vertical-dominant drag on a scrollable area scrolls
                          * (the tap is suppressed because dragging=true), while
                          * horizontal drags still land as plain presses. */
-                        0 -> if (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop) {
+                        0 -> if (abs(totalDx) > slopPx || abs(totalDy) > slopPx) {
                             dragging = true
                             val scrollable = layout.scrollerAt(v0.x, v0.y) != null
                             mode = if (scrollable && abs(totalDy) >= abs(totalDx)) 2 else 4
                         }
                         1 -> {
-                            if (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop) dragging = true
+                            if (abs(totalDx) > slopPx || abs(totalDy) > slopPx) dragging = true
                             val vd = virtualDelta(delta.x, delta.y)
                             hit?.onDrag?.invoke(vd.x, vd.y)
                             change.consume()
                         }
                         2 -> {
-                            val vd = virtualDelta(0f, delta.y)
+                            /* v1.39.2 — the raw delta made scrolling INVERTED:
+                             * a natural drag-UP (delta.y < 0, "show me more
+                             * models") DECREASED the offset and clamped at 0 —
+                             * the list refused to move exactly when the user
+                             * was browsing for their model. Negate so content
+                             * follows the finger like every touch list. */
+                            val vd = virtualDelta(0f, -delta.y)
                             // re-hit the scroller in the LATEST layout — the
                             // gesture-start snapshot's closures are the same
                             // but the viewport may have moved with content
@@ -231,7 +244,7 @@ fun TetradStage(
                             change.consume()
                         }
                         3 -> {
-                            if (abs(totalDx) > dragSlop || abs(totalDy) > dragSlop) {
+                            if (abs(totalDx) > slopPx || abs(totalDy) > slopPx) {
                                 dragging = true
                                 val ref = hit?.tag as? SlotRef
                                 if (ref != null && model.slotAt(ref.lane, ref.col) != null) {
@@ -260,6 +273,17 @@ fun TetradStage(
                     }
                 } else if (!longPressFired && !dragging) {
                     hit?.onTap?.invoke()
+                } else if (!longPressFired && mode == 4 && hit?.onTap != null) {
+                    /* touchscreen wobble: the press crossed the slop and became
+                     * a plain press — but if the finger lifted back inside the
+                     * pressed control, the user meant to TAP it (standard
+                     * clickable semantics: fires when released inside). The
+                     * old code cancelled unconditionally, so a tap with any
+                     * drift over ~10 px never fired its handler. */
+                    val end = virtual(down.position.x + totalDx, down.position.y + totalDy)
+                    if (hit.bounds.grow(16, 16).contains(end.x, end.y)) {
+                        hit.onTap?.invoke()
+                    }
                 }
             }
         }
@@ -317,6 +341,12 @@ fun FullscreenLandscape(content: @Composable () -> Unit) {
 
 /* full builder: screen + overlays in draw order */
 fun buildTetradLayout(m: TetradModel): TetradLayout {
+    /* v1.39.2 — observe the rig revision: the builders below read
+     * rig.preset.value (unobserved StateFlow), so this read is what makes
+     * knob drags / block picks / bypass toggles repaint the stage even on a
+     * silent rig (no meter jitter to piggyback on). */
+    @Suppress("UNUSED_VARIABLE")
+    val rev = m.presetRev
     val l = TetradLayout()
     when (m.screen) {
         TScreen.GRID -> buildGrid(m, l)

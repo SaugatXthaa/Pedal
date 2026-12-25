@@ -41,7 +41,18 @@ actual class RigEngineBridge actual constructor() {
     private external fun nativeLooperSetPlayback(h: Long, reverse: Int, half: Int)
     private external fun nativeLooperUndo(h: Long, redo: Int): Boolean
 
-    companion object { init { System.loadLibrary("rigdsp") } }
+    /* The lib load is guarded: a missing/stale librigdsp.so (partial OTA
+     * install, storage pressure stripping split APKs, a -PnoNative local
+     * verification build) must degrade to a SILENT no-op engine — every
+     * method below already guards `handle != 0L` — never crash the rig UI.
+     * On production builds the lib is present, so behaviour is unchanged. */
+    companion object {
+        @Volatile var nativeLoaded: Boolean = false
+            private set
+        init {
+            try { System.loadLibrary("rigdsp"); nativeLoaded = true } catch (_: Throwable) {}
+        }
+    }
 
     actual fun create(sampleRate: Double, maxFrames: Int) {
         destroy()

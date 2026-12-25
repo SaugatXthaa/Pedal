@@ -162,6 +162,20 @@ class TetradModel(
     val transport: StateFlow<LiveRigManager.Transport> = rig.transport
     val loopSeconds: StateFlow<Double> = rig.loopSeconds
 
+    /* v1.39.2 — the whole stage layout reads the rig through
+     * rig.preset.value, a StateFlow Compose does NOT observe. On a rig with
+     * live meter jitter the 50 ms poll wrote changing peaks and the stage
+     * recomposed as a side effect — but on a SILENT rig (guitar unplugged,
+     * flat peaks) nothing invalidated composition, so knob drags, block
+     * picks and bypass toggles changed the STATE while the SCREEN stayed
+     * frozen: "the knobs don't work / nothing shows up". presetRev is a
+     * Compose-observed revision bumped by the poll ONLY when the preset
+     * object actually changed — instant (≤50 ms) repaints on real edits,
+     * zero idle recomposition on a quiet rig (keeps 144 Hz cheap). */
+    private var lastPresetRef: RigPreset? = null
+    var presetRev by mutableStateOf(0)
+        private set
+
     /* usb plug-and-play */
     var usbDeviceName by mutableStateOf("")
     var usbCount by mutableStateOf(0)
@@ -585,6 +599,15 @@ class TetradModel(
         loopHead = rig.headSeconds.value
         loopReverse = rig.loopReverse.value
         loopHalf = rig.loopHalf.value
+        /* v1.39.2: mirror rig preset changes into observed Compose state —
+         * the layout builders read rig.preset.value directly (StateFlow, NOT
+         * observed), so without this bump a knob drag / block pick / bypass
+         * toggle on a silent rig never repainted the stage. */
+        val p = rig.preset.value
+        if (p !== lastPresetRef) {
+            lastPresetRef = p
+            presetRev++
+        }
         if (metronomePlaying) beatDots = metronomeProvider()?.beat?.value ?: -1
         pollUsb()
     }
