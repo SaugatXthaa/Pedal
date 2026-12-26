@@ -5,7 +5,14 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    const val VERSION_NAME = "1.39.4"
+    /* v1.56.0: the version line JUMPS from 1.39.x past 1.55.0 on purpose.
+     * The old updater (pointed at Scriptura) OTA-installed Scriptura's
+     * MetroPulse 1.55.0 build over this app, so the installed baseline on
+     * devices is 1.55.0 — anything below it (1.39.4) is a versionName AND
+     * versionCode downgrade that Android refuses to install. 1.56.0 is the
+     * first Pedal version that outranks it, making this build installable
+     * over what the phone actually runs. */
+    const val VERSION_NAME = "1.56.0"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,

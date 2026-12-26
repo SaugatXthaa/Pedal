@@ -33,7 +33,14 @@ data class AppRelease(
 )
 
 object UpdateCenter {
-    private const val REPO = "SaugatXthaa/Scriptura"
+    /* v1.56.0: this repo is Pedal — the fork left the updater pointed at
+     * Scriptura, so every in-app check compared (and installed!) the OTHER
+     * repo's releases. A Pedal 1.39.x install was silently OTA-updated to
+     * Scriptura's MetroPulse 1.55.0 build (same package id + same signing
+     * key), wiping whatever Pedal-only feature had just shipped — that is
+     * exactly how the Home Quick Access Music Theory tile "disappeared"
+     * from the phone. Update checks now target SaugatXthaa/Pedal. */
+    private const val REPO = "SaugatXthaa/Pedal"
     private const val RELEASES_API = "https://api.github.com/repos/$REPO/releases"
 
     /* Auto-check defaults OFF (v1.26.2): the launch OTA check was the app's

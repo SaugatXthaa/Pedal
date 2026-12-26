@@ -57,7 +57,7 @@ jobs:
           grep -n "BUILD_ID" "$FILE"
 
       - name: Build release APK (Play-Protect-safe, release-signed only)
-        run: gradle -PappVersionCode=${GITHUB_RUN_NUMBER} :composeApp:assembleRelease --stacktrace
+        run: gradle -PappVersionCode=$((1000000 + GITHUB_RUN_NUMBER)) :composeApp:assembleRelease --stacktrace
 
       - name: Collect APK
         run: |
@@ -327,7 +327,7 @@ jobs:
           )
           gh release view dev-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create dev-build --repo "$GITHUB_REPOSITORY" \
-              --prerelease --title "MetroPulse — latest dev build" --notes "$NOTES"
+              --title "MetroPulse — latest dev build" --notes "$NOTES"
           gh release edit dev-build --repo "$GITHUB_REPOSITORY" \
             --title "MetroPulse — latest dev build" --notes "$NOTES"
           # drop stale assets from older versions so the release only carries
