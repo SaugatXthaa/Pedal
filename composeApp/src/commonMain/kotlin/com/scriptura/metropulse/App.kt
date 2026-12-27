@@ -93,6 +93,7 @@ import com.scriptura.metropulse.ui.SettingsScreen
 import com.scriptura.metropulse.ui.FavoritesScreen
 import com.scriptura.metropulse.ui.ChordsScreen
 import com.scriptura.metropulse.ui.MusicTheoryScreen
+import com.scriptura.metropulse.ui.visualizer.FretboardVisualizerScreen
 import com.scriptura.metropulse.ui.GuitarScreen
 import com.scriptura.metropulse.ui.HomeScreen
 import com.scriptura.metropulse.ui.NotesScreen
@@ -127,7 +128,7 @@ private enum class AppTab(val id: String, val label: String, val nepaliLabel: St
 private enum class Overlay { NONE, FAVORITES, NOTES }
 
 /* full-screen overlays the header opens (web: settings q6, full search) */
-private enum class AppScreen { MAIN, SETTINGS, SEARCH, CHORDS, THEORY }
+private enum class AppScreen { MAIN, SETTINGS, SEARCH, CHORDS, THEORY, VISUALIZER }
 
 @Composable
 fun App() {
@@ -442,6 +443,16 @@ fun App() {
                                     // system-back walk (AppScreen ≠ MAIN) pops it.
                                     MusicTheoryScreen(engine, onClose = { screen = AppScreen.MAIN })
                                 }
+                                AppScreen.VISUALIZER -> {
+                                    // Home Quick Access → Guitar Visualizer —
+                                    // the fretboard that lights up (layers,
+                                    // analyzer, live mic, onboarding tour).
+                                    FretboardVisualizerScreen(
+                                        engine,
+                                        settings,
+                                        onClose = { screen = AppScreen.MAIN },
+                                    )
+                                }
                                 AppScreen.MAIN -> when (tab) {
                                     AppTab.DAILY -> HomeScreen(
                                         store,
@@ -463,6 +474,7 @@ fun App() {
                                             when (tool) {
                                                 "chords" -> screen = AppScreen.CHORDS
                                                 "theory" -> screen = AppScreen.THEORY
+                                                "visualizer" -> screen = AppScreen.VISUALIZER
                                                 "metronome" -> {
                                                     pendingTetradScreen = TScreen.TEMPO
                                                     tab = AppTab.GUITAR
