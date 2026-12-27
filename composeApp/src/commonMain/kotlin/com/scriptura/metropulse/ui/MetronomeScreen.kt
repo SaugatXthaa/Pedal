@@ -124,12 +124,14 @@ private data class MetroState(
     val theme: String = "dark",
     val pal: String = "cold",
     val accent: Boolean = true,
+    val subdiv: Int = 1,          // v1.58.0: 1 = quarters · 2 = ⅛ · 3 = triplet · 4 = 1/16
 )
 
 private fun buildConfig(s: MetroState) = MetronomeConfig(
     bpm = s.bpm, beats = TS_BEATS[TS_LIST[s.tsIdx]] ?: 4,
     type = ClickType.byId(s.soundId), volume = s.volume,
     eqOn = s.eqOn, eq = s.eq, stickF = s.stickF, accentFirst = s.accent,
+    subdivision = s.subdiv,
 )
 
 private val tapTimes = mutableListOf<kotlin.time.TimeMark>()
@@ -326,6 +328,7 @@ private fun loadMetroState(settings: SettingsStore): MetroState {
         theme = if (s("theme") == "light") "light" else "dark",
         pal = if (s("pal") == "metal") "metal" else "cold",
         accent = s("accent")?.toBooleanStrictOrNull() ?: true,
+        subdiv = s("subdiv")?.toIntOrNull()?.coerceIn(1, 4) ?: 1,
     )
 }
 
@@ -344,6 +347,7 @@ private fun saveMetroState(settings: SettingsStore, st: MetroState) {
     // persists its palette family + its own knobs
     settings.putString("pal", st.pal)
     settings.putString("accent", st.accent.toString())
+    settings.putString("subdiv", st.subdiv.toString())
 }
 
 /* ── top bar ─────────────────────────────────────────────────────── */
@@ -645,6 +649,17 @@ private fun SigSheet(
                         ts,
                         style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.5.sp, color = if (sel) palette.acc else palette.dim),
                     )
+                }
+            }
+            // v1.58.0 — click subdivisions (1/4 · 1/8 · 8T · 1/16): the
+            // sub-clicks ride INSIDE every beat at ~55% level, live-updated
+            // through the same apply() path as every other knob
+            SheetTitle(ne("SUBDIVISION", "सबडिभिजन"), palette)
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(1 to "1/4", 2 to "1/8", 3 to "8T", 4 to "1/16").forEach { (v, label) ->
+                    MPPillChip(label, st.subdiv == v, palette, modifier = Modifier.weight(1f)) {
+                        onUpdate(st.copy(subdiv = v))
+                    }
                 }
             }
             SheetTitle(ne("THEME", "थिम"), palette)

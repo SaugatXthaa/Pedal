@@ -134,3 +134,45 @@ fun renderStrumPcm16(instId: String, midiNotes: List<Int>): ShortArray {
     }
     return pcm
 }
+
+/* v1.58.0 — one MELODY (sequential notes, the ear-training quiz voice) as a
+ * single mixed PCM16 buffer, played through the same one-shot pipeline as a
+ * strum (MetronomeEngine.playChordStrum) — no new audio path, no scheduling
+ * races between separate one-shots: the question is ONE buffer. Each note
+ * is the tuner's own Karplus–Strong plucked string ([renderPluckPcm16]) so
+ * the quiz sounds like the app's real guitar, not a beep. */
+fun renderMelodyPcm16(
+    midiNotes: List<Int>,
+    noteMs: Long = 650,
+    gapMs: Long = 90,
+    timbre: String = "guitar",
+    velocity: Double = 0.8,
+): ShortArray {
+    val notes = midiNotes.filter { it in 21..108 }
+    if (notes.isEmpty()) return ShortArray(0)
+    val step = (noteMs * SAMPLE_RATE / 1000).toInt().coerceAtLeast(1)
+    val noteLen = (noteMs * SAMPLE_RATE / 1000).toInt().coerceAtLeast(1)
+    val tail = (gapMs * SAMPLE_RATE / 1000).toInt()
+    val total = (notes.size - 1) * (step + tail) + noteLen + SAMPLE_RATE / 4   // ¼ s ring-out tail
+
+    val mix = FloatArray(total)
+    for ((i, midi) in notes.withIndex()) {
+        val freq = 440.0 * 2.0.pow((midi - 69) / 12.0)
+        val note = renderPluckPcm16(freq, timbre)
+        val off = i * (step + tail)
+        for (n in note.indices) {
+            val idx = off + n
+            if (idx >= total) break
+            mix[idx] += note[n]
+        }
+    }
+    var peak = 0f
+    for (v in mix) { val a = abs(v); if (a > peak) peak = a }
+    val norm: Float = if (peak > 1e-9f) (velocity / peak).toFloat() else 0f
+    val pcm = ShortArray(total)
+    for (i in 0 until total) {
+        val v = (mix[i] * norm).coerceIn(-1f, 1f)
+        pcm[i] = (v * 32767).toInt().toShort()
+    }
+    return pcm
+}

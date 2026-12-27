@@ -271,7 +271,11 @@ private fun mtIntervalColor(q: String): Color = when (q) {
 /* ───────────────────────────── screen ─────────────────────────────── */
 
 @Composable
-fun MusicTheoryScreen(engine: MetronomeEngine, onClose: () -> Unit) {
+fun MusicTheoryScreen(
+    engine: MetronomeEngine,
+    onOpenEarTraining: () -> Unit = {},
+    onClose: () -> Unit,
+) {
     var section by remember { mutableStateOf("scales") }
     var rootPc by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -303,7 +307,30 @@ fun MusicTheoryScreen(engine: MetronomeEngine, onClose: () -> Unit) {
         )
         Spacer(Modifier.height(12.dp))
 
-        // section chips
+        // v1.58.0 — the Ear Training quiz, one banner above the reference:
+        // the theory page teaches, the quiz TESTS the same material
+        ScCard(Modifier.clickable { onOpenEarTraining() }) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF97316).copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) { ScEarIcon(Modifier.size(20.dp), Color(0xFFF97316)) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        ne("Ear Training", "कान तालिम"),
+                        fontFamily = ScDisplay, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        color = scColors().foreground,
+                    )
+                    Text(
+                        ne("Test your ear — intervals, chords, scales", "कान परीक्ष — अन्तराल, कोर्ड, स्केल"),
+                        fontFamily = ScBody, fontSize = 11.sp, color = scColors().mutedFg,
+                    )
+                }
+                ScChevronRight(Modifier.size(16.dp), scColors().mutedFg)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

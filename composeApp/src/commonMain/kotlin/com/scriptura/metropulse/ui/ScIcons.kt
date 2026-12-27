@@ -358,3 +358,19 @@ private fun scDraw(modifier: Modifier, tint: Color, pathBlock: Path.() -> Unit =
     // footswitch
     drawCircle(c, 2.6f, Offset(12f, 17f), style = scStroke())
 })
+
+/* ear — the ear-training quiz tile (Home Quick Access + Music Theory): the
+ * Lucide-style ear — outer helix, inner curve and the lobe */
+@Composable fun ScEarIcon(m: Modifier, c: Color) = scDraw(m, c, {
+    moveTo(5f, 9f)
+    cubicTo(5f, 5.7f, 7.7f, 3f, 11f, 3f)
+    cubicTo(14.3f, 3f, 17f, 5.7f, 17f, 9f)
+    cubicTo(17f, 11.3f, 15.9f, 12.6f, 14.7f, 13.8f)
+    cubicTo(13.7f, 14.9f, 13f, 15.9f, 13f, 17.5f)
+    cubicTo(13f, 19.4f, 11.4f, 21f, 9.5f, 21f)
+    cubicTo(7.6f, 21f, 6f, 19.4f, 6f, 17.5f)
+    moveTo(9f, 9f)
+    cubicTo(9f, 7.3f, 10.3f, 6f, 12f, 6f)
+    cubicTo(13.7f, 6f, 15f, 7.3f, 15f, 9f)
+    cubicTo(15f, 10.6f, 13.6f, 11.1f, 12.6f, 12.1f)
+})

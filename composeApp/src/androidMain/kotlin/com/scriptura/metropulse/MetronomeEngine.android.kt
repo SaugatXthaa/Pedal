@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import com.scriptura.metropulse.core.ClickType
+import com.scriptura.metropulse.audio.renderBeatIntervalPcm16
 import kotlin.concurrent.thread
 import kotlin.math.min
 import kotlin.math.sin
@@ -247,10 +248,16 @@ actual class MetronomeEngine actual constructor() {
                     if (generation != gen) continue   // knob changed mid-fill — re-read config from the top
 
                     // the hit, written at the exact beat position — rendered from
-                    // the FRESH config (sounds / volume / EQ / accent / time sig)
+                    // the FRESH config (sounds / volume / EQ / accent / time sig).
+                    // v1.58.0: ONE full beat-interval buffer (the click plus any
+                    // subdivision sub-clicks inside it) — its length IS the beat
+                    // spacing, so after the write the cursor sits exactly on
+                    // nextBeat and the next silence fill passes straight through;
+                    // subdivision == 1 keeps the byte-identical padded-click shape.
                     val inBar = beatIndex % config.beats
                     val accent = config.accentFirst && inBar == 0
-                    val hit = renderBeatPcm16(config.type, accent, config.volume, config.eqOn, config.eq, config.stickF)
+                    val beatInterval = (60.0 / config.bpm * SAMPLE_RATE).toLong().coerceAtLeast(1)
+                    val hit = renderBeatIntervalPcm16(config, accent, beatInterval)
                     var hitPos = 0
                     var beatPosted = false
                     var hitStallSince = 0L
@@ -276,7 +283,7 @@ actual class MetronomeEngine actual constructor() {
                     // BPM adopts from the next beat: a change during this beat
                     // bumped `generation`, and the outer loop re-reads the
                     // interval at the top of the next iteration
-                    nextBeat += (60.0 / config.bpm * SAMPLE_RATE).toLong().coerceAtLeast(1)
+                    nextBeat += beatInterval
                 }
             } catch (_: Throwable) {
                 // the writer thread must NEVER die silently again

@@ -92,6 +92,7 @@ import com.scriptura.metropulse.ui.SearchOverlay
 import com.scriptura.metropulse.ui.SettingsScreen
 import com.scriptura.metropulse.ui.FavoritesScreen
 import com.scriptura.metropulse.ui.ChordsScreen
+import com.scriptura.metropulse.ui.EarTrainingScreen
 import com.scriptura.metropulse.ui.MusicTheoryScreen
 import com.scriptura.metropulse.ui.visualizer.FretboardVisualizerScreen
 import com.scriptura.metropulse.ui.GuitarScreen
@@ -128,7 +129,7 @@ private enum class AppTab(val id: String, val label: String, val nepaliLabel: St
 private enum class Overlay { NONE, FAVORITES, NOTES }
 
 /* full-screen overlays the header opens (web: settings q6, full search) */
-private enum class AppScreen { MAIN, SETTINGS, SEARCH, CHORDS, THEORY, VISUALIZER }
+private enum class AppScreen { MAIN, SETTINGS, SEARCH, CHORDS, THEORY, VISUALIZER, EAR_TRAINING }
 
 @Composable
 fun App() {
@@ -441,7 +442,18 @@ fun App() {
                                     // full-page reference (scales / intervals /
                                     // chord building / circle of fifths); the
                                     // system-back walk (AppScreen ≠ MAIN) pops it.
-                                    MusicTheoryScreen(engine, onClose = { screen = AppScreen.MAIN })
+                                    MusicTheoryScreen(
+                                        engine,
+                                        onOpenEarTraining = { screen = AppScreen.EAR_TRAINING },
+                                        onClose = { screen = AppScreen.MAIN },
+                                    )
+                                }
+                                AppScreen.EAR_TRAINING -> {
+                                    // v1.58.0 — Home Quick Access / Music Theory →
+                                    // Ear Training: the master spec's practice-room
+                                    // quiz (intervals · chords · scales), free like
+                                    // every other feature — no paywall anywhere.
+                                    EarTrainingScreen(engine, settings, onClose = { screen = AppScreen.MAIN })
                                 }
                                 AppScreen.VISUALIZER -> {
                                     // Home Quick Access → Guitar Visualizer —
@@ -475,6 +487,7 @@ fun App() {
                                                 "chords" -> screen = AppScreen.CHORDS
                                                 "theory" -> screen = AppScreen.THEORY
                                                 "visualizer" -> screen = AppScreen.VISUALIZER
+                                                "ear_training" -> screen = AppScreen.EAR_TRAINING
                                                 "metronome" -> {
                                                     pendingTetradScreen = TScreen.TEMPO
                                                     tab = AppTab.GUITAR

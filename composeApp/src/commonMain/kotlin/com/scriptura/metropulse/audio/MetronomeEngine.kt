@@ -13,6 +13,13 @@ data class MetronomeConfig(
     val eq: EqValues = EqValues(),
     val stickF: Double = 2300.0,
     val accentFirst: Boolean = true,
+    /* v1.58.0 — click subdivisions inside every beat: 1 = quarters only,
+     * 2 = eighth notes, 3 = triplets, 4 = sixteenth notes. The sub-clicks
+     * are the SAME voice at a reduced level (accent still only on beat 1),
+     * rendered by [renderBeatIntervalPcm16] so BOTH platform schedulers
+     * just write one ready-made beat-interval buffer and stay untouched
+     * beyond a single render call. */
+    val subdivision: Int = 1,
 )
 
 /* Platform metronome engine. Implementations schedule the common synth

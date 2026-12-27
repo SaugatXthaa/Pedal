@@ -176,6 +176,55 @@ fun renderBeatPcm16(
     return pcm
 }
 
+/* v1.58.0 — ONE beat interval as a single PCM buffer: the (accented) down
+ * click at offset 0 and, when [MetronomeConfig.subdivision] > 1, the softer
+ * sub-clicks at each 1/2 · 1/3 · 1/4 division inside the beat. Both platform
+ * schedulers (AudioTrack streaming, AVAudioPlayerNode queueing) previously
+ * rendered just the bare click and relied on their own silence fill to pace
+ * the loop; they now write this ready-made interval buffer instead — the
+ * pacing math (buffer length == beat interval) stays byte-identical for
+ * subdivision == 1, so the default click sounds EXACTLY as before and the
+ * sub-clicks simply ride inside the buffer the platforms already schedule. */
+fun renderBeatIntervalPcm16(
+    config: MetronomeConfig,
+    accent: Boolean,
+    intervalSamples: Long,
+): ShortArray {
+    val n = intervalSamples.toInt().coerceAtLeast(1)
+    val main = renderBeatPcm16(config.type, accent, config.volume, config.eqOn, config.eq, config.stickF)
+    val subs = config.subdivision.coerceIn(1, 4)
+    if (subs == 1) {
+        // plain click, padded to the full beat — the pre-v1.58 shape
+        if (main.size >= n) return main.copyOf(n)
+        val out = ShortArray(n)
+        main.copyInto(out)
+        return out
+    }
+    val mix = DoubleArray(n)
+    for (i in main.indices) {
+        if (i >= n) break
+        mix[i] += main[i] / 32767.0
+    }
+    // sub-clicks: the same voice, un-accented, at ~55% level (musical
+    // convention — the "and"s sit under the numbers), re-rendered per
+    // division so the EQ/gain chain matches the main click's voice
+    for (k in 1 until subs) {
+        val off = (n.toDouble() * k / subs).toInt().coerceIn(0, n - 1)
+        val sub = renderBeatPcm16(config.type, false, config.volume * 0.55, config.eqOn, config.eq, config.stickF)
+        for (i in sub.indices) {
+            val idx = off + i
+            if (idx >= n) break
+            mix[idx] += sub[i] / 32767.0
+        }
+    }
+    val out = ShortArray(n)
+    for (i in out.indices) {
+        val v = mix[i].coerceIn(-1.0, 1.0)
+        out[i] = (v * 32767.0).toInt().toShort()
+    }
+    return out
+}
+
 /* ── reference tones: real plucked-string synthesis (Karplus–Strong) ──────
  * The tuner's reference tone used to be a flat 1.8 s sine — the SAME beep
  * for every instrument, and it rang at constant loudness the whole time

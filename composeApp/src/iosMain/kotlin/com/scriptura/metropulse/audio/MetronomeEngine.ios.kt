@@ -1,5 +1,6 @@
 package com.scriptura.metropulse.audio
 
+import com.scriptura.metropulse.audio.renderBeatIntervalPcm16
 import com.scriptura.metropulse.core.ClickType
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
@@ -178,14 +179,12 @@ actual class MetronomeEngine actual constructor() {
     private fun scheduleBeat(cfg: MetronomeConfig, index: Int, inBar: Int): Boolean {
         val intervalSamples = ((60_000.0 / cfg.bpm) * SAMPLE_RATE / 1000.0).toLong().coerceAtLeast(1L)
         val accent = cfg.accentFirst && inBar == 0
-        val pcm = renderBeatPcm16(cfg.type, accent, cfg.volume, cfg.eqOn, cfg.eq, cfg.stickF)
-        // pad the buffer to exactly one beat so back-to-back scheduling self-paces
-        val padded = if (pcm.size < intervalSamples) {
-            val p = ShortArray(intervalSamples.toInt())
-            pcm.copyInto(p)
-            p
-        } else pcm
-        val buf = pcmToBuffer(padded) ?: return false
+        // v1.58.0: ONE full beat-interval buffer — the click plus any
+        // subdivision sub-clicks inside it, already padded to the exact
+        // beat length so back-to-back scheduling self-paces as before
+        // (subdivision == 1 renders the identical padded-click buffer).
+        val pcm = renderBeatIntervalPcm16(cfg, accent, intervalSamples)
+        val buf = pcmToBuffer(pcm) ?: return false
         return try {
             player.scheduleBuffer(
                 buf,

@@ -277,6 +277,9 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
         QuickTile("pedals", ne("Pedals", "पेडलहरू"), Color(0xFF38BDF8)) { m, c -> ScPedalIcon(m, c) },
         QuickTile("theory", ne("Music Theory", "सङ्गीत सिद्धान्त"), Color(0xFF10B981)) { m, c -> ScMusicNoteIcon(m, c) },
         QuickTile("visualizer", ne("Guitar Visualizer", "गिटार भिजुअलाइजर"), Color(0xFF27C8E8)) { m, c -> ScGuitarIcon(m, c) },
+        // v1.58.0 — the master spec's ear-training quiz, one tile like every
+        // other section, FREE (user: "no need to add paywall")
+        QuickTile("ear", ne("Ear Training", "कान तालिम"), Color(0xFFF97316)) { m, c -> ScEarIcon(m, c) },
     )
     // PERF: one parsed bookmarks snapshot per entry — the old code parsed the
     // whole bookmark list TWICE per recomposition (tile count + notes badge)
@@ -311,6 +314,7 @@ private fun QuickAccessSection(store: ScripturaStore, onOpenTab: (String) -> Uni
                                     "pedals" -> onOpenGuitarTool("pedals")
                                     "theory" -> onOpenGuitarTool("theory")
                                     "visualizer" -> onOpenGuitarTool("visualizer")
+                                    "ear" -> onOpenGuitarTool("ear_training")
                                 }
                             }
                             .padding(14.dp),

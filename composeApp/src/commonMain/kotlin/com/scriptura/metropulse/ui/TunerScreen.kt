@@ -3,6 +3,9 @@ package com.scriptura.metropulse.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +26,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -52,6 +57,7 @@ import com.scriptura.metropulse.core.openAppSettings
 import com.scriptura.metropulse.core.prettyNote
 import com.scriptura.metropulse.core.requestMicPermission
 import com.scriptura.metropulse.core.ne
+import com.scriptura.metropulse.core.trackedFor
 import com.scriptura.metropulse.ui.scColors
 import com.scriptura.metropulse.core.splitNote
 import com.scriptura.metropulse.core.tunerColors
@@ -69,13 +75,23 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     var manualIdx by remember { mutableStateOf<Int?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
     var headsOpen by remember { mutableStateOf(false) }
+    /* v1.58.0 — concert-pitch calibration (A4 = 415–466 Hz). TunerEngine and
+     * noteToFrequency have ALWAYS taken a calibration parameter, but the UI
+     * never exposed one — every target was hardcoded 440. Orchestral/brass
+     * players tune to 442/443/444, period ensembles to 415/435, and the
+     * engine scaled every target correctly; now the option finally exists,
+     * persisted and applied to the targets AND the reference tones. */
+    var a4 by remember {
+        mutableStateOf(settings.getString("a4_calib")?.toDoubleOrNull()?.coerceIn(415.0, 466.0) ?: 440.0)
+    }
+    var calibOpen by remember { mutableStateOf(false) }
 
     val tunerState by controller.state.collectAsState()
     val head = headDef(instKey)
     val tuning = head?.tunings?.firstOrNull { it.id == tuningId } ?: head?.tunings?.firstOrNull()
     val targets = tuning?.notes?.map { splitNote(it) } ?: emptyList()
     val targetNotes = targets.map { it.note }
-    val targetFreqs = targets.map { noteToFrequency(it.note, it.octave) }
+    val targetFreqs = targets.map { noteToFrequency(it.note, it.octave, a4) }
 
     // push targets + manual lock into the controller
     controller.targetFreqs = targetFreqs
@@ -159,11 +175,13 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
     val dark = scColors().isDark
     val tc = tunerColors(dark)
 
-    // system back gesture closes the full-page heads / instrument picker
-    // first (user: back should behave like the app's own back option)
-    ScBackHandler(enabled = pickerOpen || headsOpen) {
+    // system back gesture closes the full-page heads / instrument picker /
+    // calibration sheet first (user: back should behave like the app's own
+    // back option)
+    ScBackHandler(enabled = pickerOpen || headsOpen || calibOpen) {
         pickerOpen = false
         headsOpen = false
+        calibOpen = false
     }
 
     val statusFill = when {
@@ -203,6 +221,25 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                     }
                 }
                 Spacer(Modifier.weight(1f))
+
+                // v1.58.0 — concert-pitch pill (A4 415–466 Hz); opens the
+                // calibration sheet
+                Box(
+                    Modifier
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(glassFillBrush(dark))
+                        .border(1.dp, glassRimBrush(dark), RoundedCornerShape(50))
+                        .noRippleClickable { calibOpen = true }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "A4 ${a4Num(a4)}",
+                        maxLines = 1,
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tc.titleInk),
+                    )
+                }
             }
 
             Spacer(Modifier.height(2.dp))
@@ -356,7 +393,117 @@ fun TunerScreen(controller: TunerController, engine: MetronomeEngine, settings: 
                 onClose = { pickerOpen = false },
             )
         }
+
+        // v1.58.0 — concert-pitch calibration sheet (A4 415–466 Hz + the
+        // standard presets), styled like the app's option sheets. Targets and
+        // reference tones re-derive instantly: targetFreqs recomputes from
+        // `a4`, and the controller's setter rebuilds the engine itself.
+        AnimatedVisibility(
+            visible = calibOpen,
+            enter = slideInVertically(tween(280)) { it },
+            exit = slideOutVertically(tween(280)) { it },
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                // scrim — tap outside to close
+                Box(
+                    Modifier.fillMaxSize().background(Color(0x52000000)).noRippleClickable { calibOpen = false },
+                )
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(tc.sheetBg)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp)
+                        .padding(bottom = 78.dp),   // clears the floating glass bar
+                ) {
+                    Text(
+                        ne("CONCERT PITCH", "कन्सर्ट पिच"),
+                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp.trackedFor(ne("CONCERT PITCH", "कन्सर्ट पिच")), color = tc.sheetHead),
+                        modifier = Modifier.padding(top = 18.dp),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "A4 = ${a4Num(a4)} Hz",
+                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = tc.sheetText),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            ne("all targets rescale", "सबै लक्ष्य पुनः मिलाइन्छ"),
+                            style = TextStyle(fontSize = 11.sp, color = tc.sheetSub),
+                        )
+                    }
+                    Slider(
+                        value = a4.toFloat(),
+                        onValueChange = {
+                            val v = it.toDouble().coerceIn(415.0, 466.0)
+                            a4 = v
+                            settings.putString("a4_calib", v.toString())
+                            controller.resetForNewTargets()
+                        },
+                        valueRange = 415f..466f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = tc.mint,
+                            activeTrackColor = tc.mint,
+                            inactiveTrackColor = tc.sheetHead.copy(alpha = 0.18f),
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(432.0, 435.0, 440.0, 442.0, 443.0, 444.0).forEach { p ->
+                            val sel = kotlin.math.abs(a4 - p) < 0.05
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) tc.mint else tc.sheetCard.copy(alpha = 0.6f))
+                                    .clickable {
+                                        a4 = p
+                                        settings.putString("a4_calib", p.toString())
+                                        controller.resetForNewTargets()
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    if (p == 440.0) "440" else "${p.toInt()}",
+                                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color(0xFF0B0D0C) else tc.sheetSub),
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tc.mint)
+                            .clickable { calibOpen = false }
+                            .padding(vertical = 13.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            ne("CONFIRM", "पुष्टि गर्नुहोस्"),
+                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp.trackedFor(ne("CONFIRM", "पुष्टि गर्नुहोस्")), color = Color(0xFF0B0D0C)),
+                        )
+                    }
+                }
+            }
+        }
     }
+}
+
+/** "440" at the default, otherwise one decimal ("442.5") — without
+ *  String.format, which is not in the common stdlib. */
+private fun a4Num(a4: Double): String {
+    if (a4 == 440.0) return "440"
+    val tenth = (a4 * 10).toInt() / 10.0
+    val whole = tenth.toInt()
+    val frac = ((tenth - whole) * 10).toInt()
+    return "$whole.$frac"
 }
 
 @Composable
