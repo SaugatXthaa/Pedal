@@ -5,13 +5,12 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    /* v1.58.0: the missing features and options, all free — the Ear Training
-     * quiz (intervals/chords/scales with levels, streaks and persisted
-     * lifetime stats; 8th Quick Access tile + a Music Theory banner),
-     * metronome click subdivisions (1/4 · 1/8 · 8T · 1/16) and the tuner's
-     * concert-pitch calibration (A4 415–466 Hz) that the engine always
-     * supported but the UI never exposed. NO paywall — user request. */
-    const val VERSION_NAME = "1.58.0"
+    /* v1.59.0: the Guitar Visualizer was REBUILT as a 1:1 port of the
+     * reference GuitarVisualizer app the user supplied (its own Kotlin/
+     * Compose source) — the earlier from-scratch interpretation is gone
+     * completely. Same-to-same layers/analyzer/mic/quizzes/presets UI, all
+     * free — no paywall (user request). */
+    const val VERSION_NAME = "1.59.0"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,

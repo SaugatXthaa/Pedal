@@ -94,7 +94,7 @@ import com.scriptura.metropulse.ui.FavoritesScreen
 import com.scriptura.metropulse.ui.ChordsScreen
 import com.scriptura.metropulse.ui.EarTrainingScreen
 import com.scriptura.metropulse.ui.MusicTheoryScreen
-import com.scriptura.metropulse.ui.visualizer.FretboardVisualizerScreen
+import com.scriptura.metropulse.ui.visualizer.GuitarVisualizerScreen
 import com.scriptura.metropulse.ui.GuitarScreen
 import com.scriptura.metropulse.ui.HomeScreen
 import com.scriptura.metropulse.ui.NotesScreen
@@ -457,9 +457,10 @@ fun App() {
                                 }
                                 AppScreen.VISUALIZER -> {
                                     // Home Quick Access → Guitar Visualizer —
-                                    // the fretboard that lights up (layers,
-                                    // analyzer, live mic, onboarding tour).
-                                    FretboardVisualizerScreen(
+                                    // v1.59.0: a 1:1 port of the reference
+                                    // GuitarVisualizer app (layers, analyzer,
+                                    // live mic, quizzes, presets — no paywall).
+                                    GuitarVisualizerScreen(
                                         engine,
                                         settings,
                                         onClose = { screen = AppScreen.MAIN },
