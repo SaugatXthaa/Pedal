@@ -457,9 +457,10 @@ fun App() {
                                 }
                                 AppScreen.VISUALIZER -> {
                                     // Home Quick Access → Guitar Visualizer —
-                                    // v1.59.0: a 1:1 port of the reference
-                                    // GuitarVisualizer app (layers, analyzer,
-                                    // live mic, quizzes, presets — no paywall).
+                                    // v1.60.0: the user's own GuitarVisualizer
+                                    // source, integrated verbatim (pinch-zoom
+                                    // fretboard, layers, analyzer, live mic,
+                                    // quizzes, presets — no paywall).
                                     GuitarVisualizerScreen(
                                         engine,
                                         settings,

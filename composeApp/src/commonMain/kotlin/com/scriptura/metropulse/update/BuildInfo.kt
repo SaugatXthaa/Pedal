@@ -5,12 +5,11 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    /* v1.59.0: the Guitar Visualizer was REBUILT as a 1:1 port of the
-     * reference GuitarVisualizer app the user supplied (its own Kotlin/
-     * Compose source) — the earlier from-scratch interpretation is gone
-     * completely. Same-to-same layers/analyzer/mic/quizzes/presets UI, all
-     * free — no paywall (user request). */
-    const val VERSION_NAME = "1.59.0"
+    /* v1.60.0: the user's own GuitarVisualizer source is now IN the app —
+     * the ui/visualizer package hosts the reference implementation verbatim
+     * (pinch-zoom fretboard, layers, analyzer, quizzes, presets, tour) on
+     * the app's audio/persistence bridges. No paywall (user request). */
+    const val VERSION_NAME = "1.60.0"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,

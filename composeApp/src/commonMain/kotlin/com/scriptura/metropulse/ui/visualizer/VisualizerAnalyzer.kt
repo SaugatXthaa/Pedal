@@ -1,24 +1,18 @@
 package com.scriptura.metropulse.ui.visualizer
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/* The right-edge Analyzer drawer — the reference's Analyzer.kt verbatim:
- * finger notes anywhere on the neck (tap frets while the analyzer is open),
- * the shape is reverse-identified against every root × the 10 chord
- * qualities (exact pitch-class subset, an omitted 5th accepted on 4-note
- * chords), the best match's name goes big, every fingered note gets its
- * interval role, and weaker matches ("or …") list underneath. */
+/* ═══════════════════════════════════════════════════════════════════════
+ * The chord Analyzer — ported VERBATIM from the user's GuitarVisualizer
+ * source (ui/Analyzer.kt): pick notes on the fretboard, get every chord
+ * they spell (with omitted-5th detection, slash-chord bass names and the
+ * scale-degree role of each picked note), free like everything else.
+ * ═══════════════════════════════════════════════════════════════════════ */
 
 internal data class Match(val name: String, val root: Int, val omitted5: Boolean, val slash: Boolean)
 
@@ -56,6 +50,6 @@ internal fun AnalyzerPanel(picked: Map<Int, Int>, modifier: Modifier, onClear: (
             Label(NAMES[midi % 12] + role, Color.White, 14)
         }
         matches.drop(1).forEach { Label("or ${it.name}", Dim, 13) }
-        Chip("Clear", false) { onClear() }
+        Chip("Clear", false, onClick = onClear)
     }
 }
