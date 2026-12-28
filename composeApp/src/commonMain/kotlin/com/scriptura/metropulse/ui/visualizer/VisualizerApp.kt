@@ -10,10 +10,13 @@
  *     the tour caption says it too) with vertical scrolling when zoomed,
  *     fret numbers on every fret while zoomed, inlay dots at 3/5/7/9/12/
  *     15/17/19/21, left-handed flip, tap any slot to pluck it
- *     (Karplus–Strong).
+ *     (tuned-waveguide steel-string synthesis with body resonance).
  *   • Layer A (cyan) / Layer B (pink): scales (11) and chords (10) with
  *     real enharmonic spelling (one letter per degree, #4/#5 vs b5/b6),
- *     pentatonic BOX positions 1–5 or CAGED chord shapes, gold TARGET
+ *     pentatonic BOX positions 1–5 or REAL CAGED fingerings (E/A/D forms
+ *     transposed to any root+chord, lowest playable picked automatically,
+ *     muted strings marked ✕, "Show scale under chord" toggle, and an
+ *     auto-strum of the true voicing on every chord change), gold TARGET
  *     notes, note/degree/clean display modes, A/B overlap drawn as rings.
  *   • Tunings: Standard, Drop D, DADGAD, 7-string, Bass + fully custom
  *     (per-string ± semitones, add/remove strings, 4–8 strings, persisted).
@@ -81,6 +84,14 @@ internal val CHORDS = linkedMapOf("Chords" to listOf(
     s("Major", 0,4,7), s("Minor", 0,3,7), s("Dim", 0,3,6), s("Aug", 0,4,8), s("Sus2", 0,2,7),
     s("Sus4", 0,5,7), s("5", 0,7), s("7", 0,4,7,10), s("maj7", 0,4,7,11), s("m7", 0,3,7,10)))
 
+private val FORMS = mapOf( // E form, A form, D form
+    "Major" to listOf("022100", "x02220", "xx0232"), "Minor" to listOf("022000", "x02210", "xx0231"),
+    "7" to listOf("020100", "x02020", "xx0212"), "maj7" to listOf("0x110x", "x02120", "xx0222"),
+    "m7" to listOf("020000", "x02010", "xx0211"), "Sus2" to listOf("xx2452", "x02200", "xx0230"),
+    "Sus4" to listOf("022200", "x02230", "xx0233"), "5" to listOf("022xxx", "x022xx", "xx023x"),
+    "Dim" to listOf("0120xx", "x0121x", "xx0131"), "Aug" to listOf("032110", "x03221", "xx0332"),
+)
+
 internal data class Layer(
     val on: Boolean, val root: Int = 9, val chord: Boolean = false,
     val shape: Shape = SCALES.getValue("Pentatonic")[1],
@@ -91,30 +102,43 @@ internal data class Layer(
     fun has(string: Int, fret: Int): Boolean {
         val midi = OPEN[string] + fret
         if (!on || interval(midi) !in shape.steps) return false
-        return boxes.isEmpty() || boxes.any { if (chord) inShape(it, string, fret) else inBox(it, string, fret) }
+        return boxes.isEmpty() || boxes.any { if (chord) voicing(it)[string] == fret else inBox(it, string, fret) }
     }
 
-    // CAGED voicings from the open C, A, G, E and D shapes (standard six strings).
-    private fun inShape(box: Int, string: Int, fret: Int): Boolean {
-        val (base, frets) = listOf(
-            0 to listOf(-1, 3, 2, 0, 1, 0), 9 to listOf(-1, 0, 2, 2, 2, 0), 7 to listOf(3, 2, 0, 0, 0, 3),
-            4 to listOf(0, 2, 2, 1, 0, 0), 2 to listOf(-1, -1, 0, 2, 3, 2),
-        )[box]
-        val open = listOf(40, 45, 50, 55, 59, 64)
-        val minor = 3 in shape.steps && 4 !in shape.steps
-        val voicing = frets.mapIndexed { s, f ->
-            if (f >= 0 && minor && (open[s] + f - base).mod(12) == 4) f - 1 else if (f >= 0) f else null
+    // Real fingerings, low E first; -1 is a muted string. Each form is written at its open root.
+    fun positions() = if (shape.name == "Major" || shape.name == "Minor") listOf(0, 1, 2, 3, 4) else listOf(3, 1, 4)
+
+    fun voicing(box: Int): List<Int?> {
+        val major = shape.name == "Major" || shape.name == "Minor"
+        val (base, text) = when (box) {
+            0 -> 0 to "x32010"
+            2 -> 7 to "320003"
+            else -> {
+                val name = if (major) "Major" else shape.name
+                val forms = FORMS[name] ?: FORMS.getValue("Major")
+                when (box) { 3 -> 4 to forms[0]; 1 -> 9 to forms[1]; else -> 2 to forms[2] }
+            }
         }
-        var offset = (root - base).mod(12)
-        if (voicing.any { it != null && it + offset < 0 }) offset += 12
-        // Same pitches in any tuning: move each fret by how far the string was retuned.
-        val k = if (OPEN.size >= 6) string - (OPEN.size - 6) else string
-        val base6 = voicing.getOrNull(k) ?: return false
-        val shift = (open[k] - OPEN[string] + 6).mod(12) - 6
-        val target = base6 + shift
-        if (shape.name == "Major" || shape.name == "Minor") return fret - target - offset in listOf(0, 12)
-        val used = voicing.filterNotNull()
-        return fret - offset - shift in used.min()..used.max()
+        val standard = listOf(40, 45, 50, 55, 59, 64)
+        var frets = text.mapIndexed { i, ch -> if (ch == 'x') null else ch.digitToInt() }
+        if (shape.name == "Minor") frets = frets.mapIndexed { i, f ->
+            if (f != null && (standard[i] + f - base).mod(12) == 4) (f - 1).takeIf { it >= 0 } else f
+        }
+        val offset = (root - base).mod(12)
+        val moved = OPEN.indices.map { string ->
+            val k = if (OPEN.size >= 6) string - (OPEN.size - 6) else string
+            frets.getOrNull(k)?.let { it + offset + (standard[k] - OPEN[string] + 6).mod(12) - 6 }
+        }
+        return if (moved.any { it != null && it < 0 }) moved.map { it?.plus(12) } else moved
+    }
+
+    /** The same chord, showing its lowest playable fingering. */
+    fun voiced() = if (!chord) this else
+        copy(boxes = setOf(positions().minBy { voicing(it).filterNotNull().maxOrNull() ?: 99 }))
+
+    fun midis(): List<Int> {
+        val box = boxes.firstOrNull() ?: return shape.steps.map { 48 + root + it }
+        return voicing(box).mapIndexedNotNull { string, fret -> fret?.let { OPEN[string] + it } }
     }
 
     // Position n starts on anchor degree n. Each string runs up to where the next string takes over,
@@ -208,6 +232,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
     var expanded by remember { mutableStateOf(setOf("Root", "Pentatonic")) }
     var zoom by remember { mutableStateOf(1f) }
     var player by remember { mutableStateOf(false) }
+    var scaleUnder by remember { mutableStateOf(false) }
     var showTunings by remember { mutableStateOf(false) }
     var analyzing by remember { mutableStateOf(false) }
     var tour by remember { mutableStateOf(if (store.get("toured") == null) 0 else -1) }
@@ -229,7 +254,12 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
         Row {
             AnimatedVisibility(open, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                 val layer = if (editB) b else a
-                fun set(l: Layer) { if (editB) b = l else a = l }
+                fun set(l: Layer) {
+                    val changed = l.chord && (l.root != layer.root || l.shape != layer.shape || !layer.chord)
+                    val next = if (changed) l.voiced() else l
+                    if (editB) b = next else a = next
+                    if (next.chord && (changed || next.boxes != layer.boxes) && !listening) audio.play(strum(next.midis()))
+                }
                 CompositionLocalProvider(LocalAccent provides if (editB) Pink else Cyan) {
                 Column(
                     Modifier.width(drawer).fillMaxHeight().background(Color(0xFF0C0C0F))
@@ -243,7 +273,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                     Line()
                     Label("● ${spell(layer.root, 0, layer.shape.steps)} ${layer.shape.name}", LocalAccent.current, 15)
                     LayerCard("Layer A", Cyan, !editB, { editB = false }) { a = a.copy(on = false) }
-                    LayerCard("Layer B", Pink, editB, { editB = true; b = b.copy(on = true) }) { b = b.copy(on = false) }
+                    LayerCard("Layer B", Pink, editB, { editB = true; b = b.copy(on = true).voiced() }) { b = b.copy(on = false) }
                     Line()
                     Label("TUNING", Dim, 11)
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Pill).clickable {
@@ -266,10 +296,14 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                     }
                     Label(if (layer.chord) "POSITIONS" else "BOX", Dim, 11)
                     Chip("All", layer.boxes.isEmpty()) { set(layer.copy(boxes = emptySet())) }
-                    val positions = if (layer.chord) listOf("C", "A", "G", "E", "D") else listOf("1", "2", "3", "4", "5")
-                    Grid(positions, 5, { it in layer.boxes }) {
-                        set(layer.copy(boxes = if (it in layer.boxes) layer.boxes - it else layer.boxes + it))
+                    val ids = if (layer.chord) layer.positions() else listOf(0, 1, 2, 3, 4)
+                    val names = if (layer.chord) listOf("C", "A", "G", "E", "D") else listOf("1", "2", "3", "4", "5")
+                    Grid(ids.map { names[it] }, ids.size, { ids[it] in layer.boxes }) {
+                        val id = ids[it]
+                        // A chord shows one fingering at a time; scale boxes can be combined.
+                        set(layer.copy(boxes = if (layer.chord) setOf(id) else if (id in layer.boxes) layer.boxes - id else layer.boxes + id))
                     }
+                    if (layer.chord) Chip("Show scale under chord", scaleUnder) { scaleUnder = !scaleUnder }
                     Line()
                     Label("DISPLAY", Dim, 11)
                     val modes = listOf("Clean", "Notes", "1 2 3")
@@ -303,10 +337,10 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val boardHeight = maxHeight * zoom
                     Box(Modifier.verticalScroll(rememberScrollState())) {
-                        Fretboard(a, b, display, picked, zoom, { zoom = (zoom * it).coerceIn(1f, 2.5f) }, lefty, heard, trail,
+                        Fretboard(if (b.on && b.chord && b.boxes.isNotEmpty() && !scaleUnder) a.copy(on = false) else a, b, display, picked, zoom, { zoom = (zoom * it).coerceIn(1f, 2.5f) }, lefty, heard, trail,
                             Modifier.fillMaxWidth().height(boardHeight).padding(vertical = 8.dp)) { column, fret ->
                         val string = if (lefty) OPEN.size - 1 - column else column
-                        if (!listening) audio.play(pluck(OPEN[string] + fret))
+                        if (!listening) audio.play(pluck(OPEN[string] + fret, string < OPEN.size / 2))
                         if (!quiz.ear) quiz.answer(OPEN[string] + fret)
                     if (analyzing) picked = if (picked[string] == fret) picked - string else picked + (string to fret)
                         }
@@ -402,14 +436,9 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                     Grid(listOf("Slower", "Faster"), 2, { false }) { bpm = (bpm + it * 20 - 10).coerceIn(40, 240) }
                     Chip("Show auto player", player) { player = !player; settings = false }
                     Chip("Strum chord", false) {
-                        val chordLayer = listOf(a, b).firstOrNull { it.on && it.chord }
-                        val steps = chordLayer?.shape?.steps ?: listOf(0, if (4 in a.shape.steps) 4 else 3, 7)
-                        val tones = steps.map { 48 + (chordLayer ?: a).root + it }
-                        val mix = FloatArray(RATE * 3 / 2)
-                        tones.forEachIndexed { n, midi ->
-                            pluck(midi).forEachIndexed { i, v -> mix[n * 1500 + i] += v / tones.size }
-                        }
-                        audio.play(mix)
+                        val held = listOf(b, a).firstOrNull { it.on && it.chord }
+                            ?: a.copy(chord = true, shape = CHORDS.getValue("Chords")[if (4 in a.shape.steps) 0 else 1]).voiced()
+                        audio.play(strum(held.midis()))
                     }
                     Chip("Guided tour", false) { settings = false; tour = 0 }
                     Chip("Quiz: find notes", false) { settings = false; quiz.start(false) }
@@ -464,9 +493,12 @@ private fun Line() = Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0
 
 @Composable
 private fun Header(title: String, value: String, open: Boolean, size: Int, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), Arrangement.SpaceBetween) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        Arrangement.SpaceBetween, Alignment.CenterVertically,
+    ) {
         Label(title, if (size > 14) Color.White else Dim, size)
-        Label("$value ${if (open) "⌃" else "⌄"}", LocalAccent.current, 12)
+        Label("$value ${if (open) "▴" else "▾"}", LocalAccent.current, 14)
     }
 
 @Composable
@@ -593,7 +625,11 @@ private fun Fretboard(a: Layer, b: Layer, display: String, picked: Map<Int, Int>
             val inB = b.has(s, f)
             val c = Offset(x(s), if (f == 0) top / 2 else top + (f - 0.5f) * fretH)
             if (!inA && !inB) {
-                if (f == 0) text(NAMES[OPEN[s] % 12], c, Color.White, 11f)
+                if (f == 0) {
+                    val held = listOf(b, a).firstOrNull { it.on && it.chord && it.boxes.size == 1 }
+                    val muted = held != null && held.voicing(held.boxes.first())[s] == null
+                    text(if (muted) "✕" else NAMES[OPEN[s] % 12], c, Color.White, 11f)
+                }
                 continue
             }
             val layer = if (inA) a else b

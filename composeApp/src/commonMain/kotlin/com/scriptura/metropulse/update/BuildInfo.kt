@@ -5,11 +5,12 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    /* v1.60.0: the user's own GuitarVisualizer source is now IN the app —
-     * the ui/visualizer package hosts the reference implementation verbatim
-     * (pinch-zoom fretboard, layers, analyzer, quizzes, presets, tour) on
-     * the app's audio/persistence bridges. No paywall (user request). */
-    const val VERSION_NAME = "1.60.0"
+    /* v1.61.0: the user's updated GuitarVisualizer source integrated as it
+     * is — realistic waveguide pluck + strum, real CAGED voicings, muted ✕
+     * markers, scale-under-chord, auto-strum on chord change; the pinch
+     * (two-finger) fretboard zoom is byte-identical, no double-tap. No
+     * paywall (user request). */
+    const val VERSION_NAME = "1.61.0"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,

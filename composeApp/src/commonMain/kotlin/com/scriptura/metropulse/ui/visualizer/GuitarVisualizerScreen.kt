@@ -11,6 +11,15 @@ import com.scriptura.metropulse.core.SettingsStore
 /* ═══════════════════════════════════════════════════════════════════════
  * Guitar Visualizer screen — the Home Quick Access entry point.
  *
+ * v1.61.0: the user supplied an UPDATED GuitarVisualizer source and asked
+ * for the existing integration replaced with it as it is. The reference's
+ * own changes this round — the realistic tuned-waveguide steel-string
+ * pluck with body resonance, the low-to-high strum(), REAL CAGED chord
+ * fingerings (E/A/D forms transposed to any root, lowest playable picked
+ * automatically), muted strings marked ✕, the "Show scale under chord"
+ * toggle and an auto-strum on every chord change — are integrated
+ * verbatim; the pinch-zoom fretboard gesture block is untouched.
+ *
  * v1.60.0: the user supplied the actual GuitarVisualizer Kotlin/Compose
  * source and asked for it INTEGRATED AS IT IS ("same but more advanced and
  * real", every feature working, NO paywall) — so the earlier from-scratch

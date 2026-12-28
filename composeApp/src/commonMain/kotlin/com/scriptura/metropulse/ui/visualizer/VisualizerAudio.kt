@@ -17,8 +17,10 @@ import kotlin.random.Random
  * GuitarVisualizer source (audio/Audio.kt), then bridged onto MetroPulse's
  * proven platform stack so nothing platform-specific leaks into commonMain:
  *
- *   • RATE / AudioIO / SilentAudio / pluck() / detectMidi() — the reference
- *     code, byte for byte: Karplus–Strong plucked strings, YIN pitch
+ *   • RATE / AudioIO / SilentAudio / pluck() / strum() / detectMidi() — the
+ *     reference code, byte for byte: tuned-waveguide steel-string synthesis
+ *     (fractional delay, pick-position comb, wound/plain voicing, 105/210/
+ *     420 Hz body resonators), the low-to-high strum(), and YIN pitch
  *     detection on 2048-sample chunks.
  *   • VizAudioIO — the reference's AudioIO contract realized with the app's
  *     audited expect/actual bridges: playback through MetronomeEngine
@@ -51,16 +53,58 @@ interface AudioIO {
 }
 object SilentAudio : AudioIO
 
-/** Karplus-Strong plucked string. */
-fun pluck(midi: Int): FloatArray {
-    val period = (RATE / (440.0 * 2.0.pow((midi - 69) / 12.0))).roundToInt()
-    val ring = FloatArray(period) { Random.nextFloat() - 0.5f }
-    return FloatArray(RATE) { i ->
-        val j = i % period
-        val out = ring[j]
-        ring[j] = 0.498f * (out + ring[(j + 1) % period])
-        out
+/** Plucked steel string: tuned waveguide, pick position, damping and body resonance. */
+fun pluck(midi: Int, wound: Boolean = midi < 55): FloatArray {
+    val hz = 440.0 * 2.0.pow((midi - 69) / 12.0)
+    val delay = RATE / hz - 0.5
+    val n = (delay - 0.1).toInt()
+    val c = ((1 - (delay - n)) / (1 + (delay - n))).toFloat()
+    var soft = 0f
+    val bright = if (wound) 0.4f else 0.65f
+    val noise = FloatArray(n) { soft += bright * (Random.nextFloat() - 0.5f - soft); soft }
+    val ring = FloatArray(n) { noise[it] - noise[(it + n - n / 7) % n] } // picked near the bridge
+    val decay = 0.001.pow(n / (RATE * if (midi < 55) 4.0 else 2.5)).toFloat()
+    var last = 0f
+    var apIn = 0f
+    var apOut = 0f
+    val out = FloatArray(RATE * 5 / 2)
+    val body = listOf(105.0, 210.0, 420.0).map { Resonator(it) }
+    for (i in out.indices) {
+        val j = i % n
+        val y = ring[j]
+        val damped = decay * (0.5f * y + 0.5f * last)
+        last = y
+        apOut = c * damped + apIn - c * apOut
+        apIn = damped
+        ring[j] = apOut
+        var wood = 0f
+        for (r in body) wood += r.next(y)
+        out[i] = y + 0.6f * wood
     }
+    val peak = out.maxOf { abs(it) }.coerceAtLeast(0.001f)
+    for (i in out.indices) out[i] *= 0.7f / peak * min(1f, (out.size - i) / 4000f)
+    return out
+}
+
+private class Resonator(hz: Double) {
+    private val a = (2 * 0.995 * cos(2 * PI * hz / RATE)).toFloat()
+    private var one = 0f
+    private var two = 0f
+    fun next(x: Float): Float {
+        val y = a * one - 0.990025f * two + 0.02f * x
+        two = one
+        one = y
+        return y
+    }
+}
+
+/** Strings sound one after another, low to high, like a down stroke. */
+fun strum(midis: List<Int>): FloatArray {
+    val mix = FloatArray(RATE * 3)
+    midis.forEachIndexed { n, midi ->
+        pluck(midi).forEachIndexed { i, v -> mix[n * 1300 + i] += v * 0.3f }
+    }
+    return mix
 }
 
 /** YIN pitch detection; returns the nearest MIDI note or null. */
