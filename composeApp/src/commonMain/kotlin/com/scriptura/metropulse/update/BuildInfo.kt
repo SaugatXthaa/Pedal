@@ -5,12 +5,13 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    /* v1.61.0: the user's updated GuitarVisualizer source integrated as it
-     * is — realistic waveguide pluck + strum, real CAGED voicings, muted ✕
-     * markers, scale-under-chord, auto-strum on chord change; the pinch
-     * (two-finger) fretboard zoom is byte-identical, no double-tap. No
-     * paywall (user request). */
-    const val VERSION_NAME = "1.61.0"
+    /* v1.62.0: visualizer settings — "Reset to defaults" restores every
+     * visualizer setting to a fresh-install state (presets/streak/tour
+     * survive); the Scale Type / CHORD QUALITY headers no longer collide in
+     * the narrow drawer (weighted title, right-aligned value, one size
+     * step down); the "keep your phone close" mic hint now shows on EVERY
+     * mic start press and auto-hides after 3 s. No paywall (user request). */
+    const val VERSION_NAME = "1.62.0"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,

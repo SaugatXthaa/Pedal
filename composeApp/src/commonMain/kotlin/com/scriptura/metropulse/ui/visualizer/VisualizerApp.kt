@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
@@ -199,6 +200,13 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
     var presets by remember { mutableStateOf(store.get("presets")?.split("\n")?.filter { it.isNotEmpty() } ?: emptyList()) }
     var trail by remember { mutableStateOf(listOf<Int>()) }
     var listening by remember { mutableStateOf(false) }
+    // the "keep your phone close" hint: shown on EVERY mic start press and
+    // auto-hidden 3 s later — the counter restarts the window on re-press
+    var micHint by remember { mutableStateOf(false) }
+    var micHintAt by remember { mutableStateOf(0) }
+    LaunchedEffect(micHintAt) {
+        if (micHintAt > 0) { kotlinx.coroutines.delay(3000); micHint = false }
+    }
     var heard by remember { mutableStateOf<Int?>(null) }
     var lefty by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
@@ -359,6 +367,8 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                                 else {
                                     // live capture died on its own → un-light the mic
                                     audio.onEnded = { listening = false }
+                                    // every start press shows the hint again for 3 s
+                                    micHint = true; micHintAt++
                                     listening = audio.listen {
                                     val pitch = detectMidi(it, a4)
                                     if (pitch != null) heard = pitch.roundToInt()
@@ -387,7 +397,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                     Alignment.Center,
                 ) { Label("Visualizer", Dim, 11, Modifier.requiredWidth(70.dp).rotate(-90f))
                     Box(Modifier.align(Alignment.CenterEnd).size(2.5.dp, 80.dp).background(Cyan)) }
-                if (listening) Box(Modifier.align(Alignment.TopCenter).padding(top = 110.dp).background(Pill).padding(8.dp)) {
+                if (micHint) Box(Modifier.align(Alignment.TopCenter).padding(top = 110.dp).background(Pill).padding(8.dp)) {
                     Label("Keep your phone close to the guitar or amp", Color.White, 11)
                 }
                 if (player) Column(
@@ -428,6 +438,22 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                     Arrangement.spacedBy(6.dp),
                 ) {
                     Chip("Close", false) { settings = false }
+                    Chip("Reset to defaults", false) {
+                        // every visualizer setting back to a fresh-install
+                        // state — presets, streak and the tour flag survive
+                        if (listening) audio.stop()
+                        listening = false; heard = null; cents = 0
+                        playing = ""; trail = listOf(); picked = emptyMap()
+                        a4 = 440; bpm = 100; lefty = false
+                        NAMES = SHARPS; OPEN = TUNINGS.first().second
+                        store.put("tuning", OPEN.joinToString(","))
+                        a = Layer(on = true)
+                        b = Layer(on = false, root = 7, chord = true, shape = CHORDS.getValue("Chords")[0])
+                        editB = false; open = false; display = "Notes"
+                        expanded = setOf("Root", "Pentatonic")
+                        zoom = 1f; player = false; scaleUnder = false
+                        showTunings = false; analyzing = false
+                    }
                     Chip("Left-handed", lefty) { lefty = !lefty }
                     Chip("Use flats", NAMES == FLATS) { NAMES = if (NAMES == FLATS) SHARPS else FLATS }
                     Label("A4 = $a4 Hz", Color.White, 13)
@@ -497,8 +523,19 @@ private fun Header(title: String, value: String, open: Boolean, size: Int, onCli
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
         Arrangement.SpaceBetween, Alignment.CenterVertically,
     ) {
-        Label(title, if (size > 14) Color.White else Dim, size)
-        Label("$value ${if (open) "▴" else "▾"}", LocalAccent.current, 14)
+        // title and value share the narrow drawer — give the title all the
+        // space the value leaves and let each side truncate cleanly instead
+        // of colliding; one size step down keeps even "Minor Variants" +
+        // "Harmonic Minor" on one line
+        Text(title, Modifier.weight(1f),
+            color = if (size > 14) Color.White else Dim,
+            fontSize = (size - 1).sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start)
+        val chevron = if (open) "▴" else "▾"
+        Text(if (value.isEmpty()) chevron else "$value $chevron",
+            Modifier.padding(start = 6.dp),
+            color = LocalAccent.current, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
     }
 
 @Composable

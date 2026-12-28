@@ -11,6 +11,12 @@ import com.scriptura.metropulse.core.SettingsStore
 /* ═══════════════════════════════════════════════════════════════════════
  * Guitar Visualizer screen — the Home Quick Access entry point.
  *
+ * v1.62.0: user requests on top of the reference — "Reset to defaults" in
+ * the settings sheet, Scale Type / CHORD QUALITY headers that fit the
+ * narrow drawer (weighted title + right-aligned value, one size step
+ * down), and the "keep your phone close" mic hint shown on every mic
+ * start press, auto-hidden after 3 s.
+ *
  * v1.61.0: the user supplied an UPDATED GuitarVisualizer source and asked
  * for the existing integration replaced with it as it is. The reference's
  * own changes this round — the realistic tuned-waveguide steel-string
