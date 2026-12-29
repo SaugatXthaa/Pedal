@@ -52,6 +52,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scriptura.metropulse.audio.MetronomeEngine
@@ -669,11 +670,11 @@ fun TheoryStudioScreen(
                 .border(1.dp, p.border).padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf(
-                Triple("Home", "daily", { m: Modifier, c: Color -> ScHomeIcon(m, c) }),
-                Triple("Bible", "read", { m: Modifier, c: Color -> ScBibleIcon(m, c) }),
-                Triple("Songs", "songs", { m: Modifier, c: Color -> ScSongsIcon(m, c) }),
-                Triple("Guitar", "guitar", { m: Modifier, c: Color -> ScGuitarIcon(m, c) }),
+            listOf<Triple<String, String, @Composable (Modifier, Color) -> Unit>>(
+                Triple("Home", "daily") { m, c -> ScHomeIcon(m, c) },
+                Triple("Bible", "read") { m, c -> ScBibleIcon(m, c) },
+                Triple("Songs", "songs") { m, c -> ScSongsIcon(m, c) },
+                Triple("Guitar", "guitar") { m, c -> ScGuitarIcon(m, c) },
             ).forEach { (label, id, icon) ->
                 val isGuitar = id == "guitar"
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -980,7 +981,7 @@ private fun GlassPianoDeck(
             offs.forEachIndexed { j, off ->
                 val pc = (rootPc + off).mod(12)
                 val hot = pc in chordPcs
-                val shift = (j - (offs.size - 1) / 2f) * spread
+                val shift = spread * (j - (offs.size - 1) / 2f)
                 Box(
                     Modifier.offset(x = x + shift, y = 4.dp)
                         .size(width = 28.dp, height = 32.dp)
@@ -1094,7 +1095,7 @@ private fun GlassFretDeck(
                 if (pc !in scalePcs) return@forEach
                 val isRoot = pc == rootPc
                 val isChordTone = pc in chordPcs
-                val cx = labelW + (fret - span.first + 0.5f) * colW
+                val cx = labelW + colW * (fret - span.first + 0.5f)
                 val cy = rowH * (r + 0.5f)
                 val d = minOf(rowH, colW) * 0.62f
                 Box(
