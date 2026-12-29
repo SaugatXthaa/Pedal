@@ -21,13 +21,18 @@
  *   • Tunings: Standard, Drop D, DADGAD, 7-string, Bass + fully custom
  *     (per-string ± semitones, add/remove strings, 4–8 strings, persisted).
  *   • Live mic via YIN (the reference detector, on the tuner's AudioCapture
- *     bridge): pulsing ring on the heard note, cents deviation, note trail,
- *     mic answers feed the quiz.
+ *     bridge): the played note GLOWS on the fretboard — every exact
+ *     string/fret position of the pitch blooms in the layer/target colour,
+ *     the string lights up from the nut to the dot, then it fades back to
+ *     the classic pulsing ring; cents deviation, note trail, mic answers
+ *     feed the quiz.
  *   • Ear training: 5-round find-notes / interval quizzes, result card,
  *     daily 🔥 streak — persisted via the app's SettingsStore.
  *   • Auto player (Up / Down / Up & Down at 40–240 BPM), strum-chord mix,
- *     A4 calibration 432–445 Hz, sharps↔flats, presets save/load/delete,
- *     6-step guided tour, left-handed mode — all in the settings sheet.
+ *     A4 calibration 432–445 Hz, sharps↔flats, presets save/apply/delete
+ *     (tap a preset to see AND hear it — the sheet closes, the active one
+ *     stays highlighted), 6-step guided tour, left-handed mode — all in
+ *     the settings sheet.
  *   • Analyzer drawer: pick notes, every matching chord (omitted 5ths,
  *     slash chords, degree roles).
  * ═══════════════════════════════════════════════════════════════════════ */
@@ -53,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import com.scriptura.metropulse.core.epochMillis
 import kotlin.math.roundToInt
 
 internal val Cyan = Color(0xFF00C8E8)
@@ -198,6 +204,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
     var bpm by remember { mutableStateOf(100) }
     var playing by remember { mutableStateOf("") }
     var presets by remember { mutableStateOf(store.get("presets")?.split("\n")?.filter { it.isNotEmpty() } ?: emptyList()) }
+    var activePreset by remember { mutableStateOf(-1) } // last applied preset, highlighted in settings
     var trail by remember { mutableStateOf(listOf<Int>()) }
     var listening by remember { mutableStateOf(false) }
     // the "keep your phone close" hint: shown on EVERY mic start press and
@@ -208,6 +215,8 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
         if (micHintAt > 0) { kotlinx.coroutines.delay(3000); micHint = false }
     }
     var heard by remember { mutableStateOf<Int?>(null) }
+    // when the pitch was last detected — drives the fretboard glow decay
+    var heardAt by remember { mutableStateOf(0L) }
     var lefty by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     DisposableEffect(audio) { onDispose { audio.stop() } }
@@ -231,6 +240,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
         val notes = when (playing) { "Down" -> up.reversed(); "Up & Down" -> up + up.reversed(); else -> up }
         for (midi in notes) {
             heard = midi
+            heardAt = epochMillis()
             audio.play(pluck(midi))
             kotlinx.coroutines.delay(60000L / bpm)
         }
@@ -345,7 +355,7 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val boardHeight = maxHeight * zoom
                     Box(Modifier.verticalScroll(rememberScrollState())) {
-                        Fretboard(if (b.on && b.chord && b.boxes.isNotEmpty() && !scaleUnder) a.copy(on = false) else a, b, display, picked, zoom, { zoom = (zoom * it).coerceIn(1f, 2.5f) }, lefty, heard, trail,
+                        Fretboard(if (b.on && b.chord && b.boxes.isNotEmpty() && !scaleUnder) a.copy(on = false) else a, b, display, picked, zoom, { zoom = (zoom * it).coerceIn(1f, 2.5f) }, lefty, heard, heardAt, trail,
                             Modifier.fillMaxWidth().height(boardHeight).padding(vertical = 8.dp)) { column, fret ->
                         val string = if (lefty) OPEN.size - 1 - column else column
                         if (!listening) audio.play(pluck(OPEN[string] + fret, string < OPEN.size / 2))
@@ -371,10 +381,12 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                                     micHint = true; micHintAt++
                                     listening = audio.listen {
                                     val pitch = detectMidi(it, a4)
-                                    if (pitch != null) heard = pitch.roundToInt()
                                     if (pitch != null) {
-                                        cents = ((pitch - pitch.roundToInt()) * 100).roundToInt()
-                                        if (!quiz.ear) quiz.answer(pitch.roundToInt(), mic = true)
+                                        val midi = pitch.roundToInt()
+                                        heard = midi
+                                        heardAt = epochMillis()
+                                        cents = ((pitch - midi) * 100).roundToInt()
+                                        if (!quiz.ear) quiz.answer(midi, mic = true)
                                     }
                                     }
                                 }
@@ -482,26 +494,50 @@ fun App(audio: AudioIO = SilentAudio, store: Store = NoStore) {
                     }
                     Chip("Save preset", false) {
                         val data = listOf(a, b).joinToString(";") { l ->
-                            "${l.on}|${l.root}|${l.chord}|${l.shape.name}|${l.boxes.joinToString(",")}"
+                            "${l.on}|${l.root}|${l.chord}|${l.shape.name}|${l.boxes.joinToString(",")}|${l.targets.joinToString(",")}"
                         }
                         presets = presets + data
                         store.put("presets", presets.joinToString("\n"))
+                        activePreset = presets.lastIndex
                     }
+                    Label("PRESETS", Dim, 11)
+                    if (presets.isEmpty()) Label("Save your current setup — tap it later to apply it", Dim, 11)
                     presets.forEachIndexed { index, data ->
-                        val first = data.substringBefore(";").split("|")
-                        Grid(listOf("${NAMES[first[1].toInt()]} ${first[3]}", "Delete"), 2, { false }) { column ->
+                        val name = data.split(";").mapNotNull { text ->
+                            val p = text.split("|")
+                            val root = p[1].toIntOrNull() ?: return@mapNotNull null
+                            if (p[0].toBoolean()) "${NAMES[root % 12]} ${p[3]}" else null
+                        }.joinToString(" + ").ifEmpty { "Preset ${index + 1}" }
+                        Grid(listOf(name, "Delete"), 2, { column -> column == 0 && activePreset == index }) { column ->
                             if (column == 1) {
                                 presets = presets.filterIndexed { n, _ -> n != index }
                                 store.put("presets", presets.joinToString("\n"))
+                                activePreset = when {
+                                    activePreset == index -> -1
+                                    activePreset > index -> activePreset - 1
+                                    else -> activePreset
+                                }
                             } else {
-                                val layers = data.split(";").map { text ->
+                                // APPLY — restore both layers (boxes and target
+                                // notes), close the sheet so the fretboard is
+                                // seen, and strum a loaded chord so the preset is
+                                // heard the moment it lands
+                                val layers = data.split(";").mapNotNull { text ->
                                     val p = text.split("|")
                                     val chord = p[2].toBoolean()
-                                    val shape = (if (chord) CHORDS else SCALES).values.flatten().first { it.name == p[3] }
-                                    Layer(p[0].toBoolean(), p[1].toInt(), chord, shape,
-                                        p[4].split(",").mapNotNull { it.toIntOrNull() }.toSet())
+                                    val shape = (if (chord) CHORDS else SCALES).values.flatten()
+                                        .firstOrNull { it.name == p[3] } ?: return@mapNotNull null
+                                    Layer(p[0].toBoolean(), p[1].toIntOrNull() ?: return@mapNotNull null, chord, shape,
+                                        p[4].split(",").mapNotNull { it.toIntOrNull() }.toSet(),
+                                        p.getOrNull(5)?.split(",")?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet())
                                 }
-                                a = layers[0]; b = layers[1]
+                                if (layers.size == 2) {
+                                    a = layers[0]; b = layers[1]
+                                    settings = false
+                                    if (!listening) listOf(b, a).firstOrNull { it.on && it.chord }
+                                        ?.let { audio.play(strum(it.midis())) }
+                                    activePreset = index
+                                }
                             }
                         }
                     }
@@ -595,7 +631,7 @@ internal fun Grid(items: List<String>, columns: Int, selected: (Int) -> Boolean,
     }
 
 @Composable
-private fun Fretboard(a: Layer, b: Layer, display: String, picked: Map<Int, Int>, scale: Float, onZoom: (Float) -> Unit, lefty: Boolean, heard: Int?, trail: List<Int>, modifier: Modifier, onTap: (Int, Int) -> Unit) {
+private fun Fretboard(a: Layer, b: Layer, display: String, picked: Map<Int, Int>, scale: Float, onZoom: (Float) -> Unit, lefty: Boolean, heard: Int?, heardAt: Long, trail: List<Int>, modifier: Modifier, onTap: (Int, Int) -> Unit) {
     val measurer = rememberTextMeasurer()
     val pulse by rememberInfiniteTransition().animateFloat(
         0.85f, 1.15f, infiniteRepeatable(tween(500), RepeatMode.Reverse),
@@ -685,17 +721,37 @@ private fun Fretboard(a: Layer, b: Layer, display: String, picked: Map<Int, Int>
                 text(if (display == "Notes") spell(layer.root, i, layer.shape.steps) else degree(i, layer.shape.steps), c, Color(0xFF081216), if (big) 10f else 8f)
             }
         }
-        if (heard != null) for (s in OPEN.indices) {
-            val fret = heard - OPEN[s]
-            if (fret !in 0..FRETS) continue
-            val color = when {
-                !a.on -> Color.White
-                a.interval(heard) == 0 -> Gold
-                a.interval(heard) in a.shape.steps -> Color.White
+        // MIC GLOW — the exact played pitch lights up every matching
+        // string/fret position: the string glows from the nut down to the
+        // dot, the dot blooms (outer halo → core → hot centre). Colours
+        // follow the selection: gold for target/root notes, the layer
+        // colour inside the scale or chord, red outside it, white when
+        // nothing is selected. Full glow while the note sounds, then a
+        // smooth fade back to the classic pulsing ring.
+        if (heard != null) {
+            val age = (epochMillis() - heardAt) / 1000f
+            val live = (1.15f - (age - 0.35f) / 1.0f).coerceIn(0.30f, 1f)
+            val glow = when {
+                (a.on && a.interval(heard) in a.targets) || (b.on && b.interval(heard) in b.targets) -> Gold
+                b.on && b.chord && b.interval(heard) == 0 -> Pink
+                a.on && a.interval(heard) == 0 -> Gold
+                a.on && a.interval(heard) in a.shape.steps -> Cyan
+                b.on && b.interval(heard) in b.shape.steps -> Pink
+                !a.on && !b.on -> Color.White
                 else -> Color(0xFFFF5C5C)
             }
-            val c = Offset(x(s), if (fret == 0) top / 2 else top + (fret - 0.5f) * fretH)
-            drawCircle(color, minOf(15.dp.toPx(), fretH * 0.6f) * pulse, c, style = Stroke(3.dp.toPx()))
+            for (s in OPEN.indices) {
+                val fret = heard - OPEN[s]
+                if (fret !in 0..FRETS) continue
+                val c = Offset(x(s), if (fret == 0) top / 2 else top + (fret - 0.5f) * fretH)
+                drawLine(glow.copy(alpha = 0.22f * live), Offset(x(s), top), Offset(x(s), c.y), (3.4f - 0.3f * s).dp.toPx())
+                val r = minOf(15.dp.toPx(), fretH * 0.6f) * pulse
+                drawCircle(glow.copy(alpha = 0.16f * live), r * 2.0f, c)
+                drawCircle(glow.copy(alpha = 0.35f * live), r * 1.45f, c)
+                drawCircle(glow.copy(alpha = (0.85f * live).coerceAtLeast(0.5f)), r, c)
+                drawCircle(Color.White.copy(alpha = 0.9f * live), r * 0.4f, c)
+                drawCircle(glow, r, c, style = Stroke(3.dp.toPx()))
+            }
         }
         val previous = trail.filter { it != heard?.rem(12) }
         for (s in OPEN.indices) for (f in 0..FRETS) {

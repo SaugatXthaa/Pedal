@@ -5,13 +5,17 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    /* v1.62.0: visualizer settings — "Reset to defaults" restores every
-     * visualizer setting to a fresh-install state (presets/streak/tour
-     * survive); the Scale Type / CHORD QUALITY headers no longer collide in
-     * the narrow drawer (weighted title, right-aligned value, one size
-     * step down); the "keep your phone close" mic hint now shows on EVERY
-     * mic start press and auto-hides after 3 s. No paywall (user request). */
-    const val VERSION_NAME = "1.62.0"
+    /* v1.63.0: presets are now first-class — a PRESETS section in the
+     * settings sheet with tap-to-apply (both layers restored including
+     * boxes AND target notes, sheet closes so the fretboard is seen, a
+     * loaded chord strums, the active preset stays highlighted). Mic mode
+     * now GLOWS the fretboard while you play: every exact string/fret
+     * position of the detected pitch blooms (halo → core → hot centre),
+     * the string lights from the nut to the dot, colours follow the
+     * selected scale/chord (gold targets, cyan/pink layers, red off-notes)
+     * and fade back to the pulsing ring after the note dies. No paywall
+     * (user request). */
+    const val VERSION_NAME = "1.63.0"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,
