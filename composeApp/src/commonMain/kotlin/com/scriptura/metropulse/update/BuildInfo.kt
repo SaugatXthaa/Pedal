@@ -5,17 +5,15 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    /* v1.63.0: presets are now first-class — a PRESETS section in the
-     * settings sheet with tap-to-apply (both layers restored including
-     * boxes AND target notes, sheet closes so the fretboard is seen, a
-     * loaded chord strums, the active preset stays highlighted). Mic mode
-     * now GLOWS the fretboard while you play: every exact string/fret
-     * position of the detected pitch blooms (halo → core → hot centre),
-     * the string lights from the nut to the dot, colours follow the
-     * selected scale/chord (gold targets, cyan/pink layers, red off-notes)
-     * and fade back to the pulsing ring after the note dies. No paywall
-     * (user request). */
-    const val VERSION_NAME = "1.63.0"
+    /* v1.64.0: the mic glow is SAME TO SAME as the user's screen-recording
+     * reference — the played pitch lights the dot of the SELECTED shape
+     * (one dot per note at its box/voicing position, several when a chord
+     * rings) as a hot WHITE dot with a bright white ring and a soft halo
+     * washing over the neighbouring fret cells, the string glows from the
+     * nut down to the dot, and the whole thing fades out in under a second
+     * leaving the plain layer dot — no lingering rings. Off-shape pitches
+     * keep the red ring. No paywall (user request). */
+    const val VERSION_NAME = "1.64.0"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,

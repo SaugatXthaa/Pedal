@@ -21,11 +21,12 @@
  *   • Tunings: Standard, Drop D, DADGAD, 7-string, Bass + fully custom
  *     (per-string ± semitones, add/remove strings, 4–8 strings, persisted).
  *   • Live mic via YIN (the reference detector, on the tuner's AudioCapture
- *     bridge): the played note GLOWS on the fretboard — every exact
- *     string/fret position of the pitch blooms in the layer/target colour,
- *     the string lights up from the nut to the dot, then it fades back to
- *     the classic pulsing ring; cents deviation, note trail, mic answers
- *     feed the quiz.
+ *     bridge): the played note GLOWS same to same as the user's reference
+ *     recording — the shape's dot turns hot white with a bright ring and
+ *     a soft halo washing over the neighbouring cells, the string lights
+ *     from the nut to the dot, and everything fades out in under a second
+ *     when the note dies; cents deviation, note trail, mic answers feed
+ *     the quiz.
  *   • Ear training: 5-round find-notes / interval quizzes, result card,
  *     daily 🔥 streak — persisted via the app's SettingsStore.
  *   • Auto player (Up / Down / Up & Down at 40–240 BPM), strum-chord mix,
@@ -721,36 +722,48 @@ private fun Fretboard(a: Layer, b: Layer, display: String, picked: Map<Int, Int>
                 text(if (display == "Notes") spell(layer.root, i, layer.shape.steps) else degree(i, layer.shape.steps), c, Color(0xFF081216), if (big) 10f else 8f)
             }
         }
-        // MIC GLOW — the exact played pitch lights up every matching
-        // string/fret position: the string glows from the nut down to the
-        // dot, the dot blooms (outer halo → core → hot centre). Colours
-        // follow the selection: gold for target/root notes, the layer
-        // colour inside the scale or chord, red outside it, white when
-        // nothing is selected. Full glow while the note sounds, then a
-        // smooth fade back to the classic pulsing ring.
+        // MIC GLOW — same to same as the reference recording: the played
+        // pitch lights the dots OF THE SELECTED SHAPE (the box/voicing
+        // position — one dot per note, several when a chord rings), each
+        // as a hot WHITE dot with a bright ring and a soft halo washing
+        // over the neighbouring fret cells, and the string glows from the
+        // nut down to the dot. While the note sounds the glow holds, then
+        // it fades out in under a second and the plain layer dot is back —
+        // exactly like the recording. Off-shape pitches keep the red ring
+        // so wrong notes stay obvious.
         if (heard != null) {
             val age = (epochMillis() - heardAt) / 1000f
-            val live = (1.15f - (age - 0.35f) / 1.0f).coerceIn(0.30f, 1f)
-            val glow = when {
-                (a.on && a.interval(heard) in a.targets) || (b.on && b.interval(heard) in b.targets) -> Gold
-                b.on && b.chord && b.interval(heard) == 0 -> Pink
-                a.on && a.interval(heard) == 0 -> Gold
-                a.on && a.interval(heard) in a.shape.steps -> Cyan
-                b.on && b.interval(heard) in b.shape.steps -> Pink
-                !a.on && !b.on -> Color.White
-                else -> Color(0xFFFF5C5C)
-            }
-            for (s in OPEN.indices) {
-                val fret = heard - OPEN[s]
-                if (fret !in 0..FRETS) continue
-                val c = Offset(x(s), if (fret == 0) top / 2 else top + (fret - 0.5f) * fretH)
-                drawLine(glow.copy(alpha = 0.22f * live), Offset(x(s), top), Offset(x(s), c.y), (3.4f - 0.3f * s).dp.toPx())
-                val r = minOf(15.dp.toPx(), fretH * 0.6f) * pulse
-                drawCircle(glow.copy(alpha = 0.16f * live), r * 2.0f, c)
-                drawCircle(glow.copy(alpha = 0.35f * live), r * 1.45f, c)
-                drawCircle(glow.copy(alpha = (0.85f * live).coerceAtLeast(0.5f)), r, c)
-                drawCircle(Color.White.copy(alpha = 0.9f * live), r * 0.4f, c)
-                drawCircle(glow, r, c, style = Stroke(3.dp.toPx()))
+            val live = (1f - (age - 0.15f) / 0.75f).coerceIn(0f, 1f)
+            if (live > 0f) {
+                val inShape = (a.on && a.interval(heard) in a.shape.steps) ||
+                    (b.on && b.interval(heard) in b.shape.steps)
+                val neutral = !a.on && !b.on
+                val off = Color(0xFFFF5C5C)
+                for (s in OPEN.indices) {
+                    val fret = heard - OPEN[s]
+                    if (fret !in 0..FRETS) continue
+                    val litA = a.has(s, fret)
+                    val litB = b.has(s, fret)
+                    val c = Offset(x(s), if (fret == 0) top / 2 else top + (fret - 0.5f) * fretH)
+                    if (litA || litB || neutral) {
+                        drawLine(Color.White.copy(alpha = 0.10f * live), Offset(x(s), top), Offset(x(s), c.y), (3.4f - 0.3f * s).dp.toPx())
+                        val r = minOf(15.dp.toPx(), fretH * 0.6f)
+                        drawCircle(Color.White.copy(alpha = 0.16f * live), r * 2.1f * pulse, c)
+                        drawCircle(Color.White.copy(alpha = 0.32f * live), r * 1.5f * pulse, c)
+                        drawCircle(Color.White.copy(alpha = 0.92f * live), r, c)
+                        drawCircle(Color.White.copy(alpha = live), r * 1.28f, c, style = Stroke(2.5.dp.toPx()))
+                        val layer = if (litA) a else b
+                        if ((litA || litB) && display != "Clean") {
+                            val i = layer.interval(OPEN[s] + fret)
+                            val big = i == 0 || i in layer.targets
+                            text(if (display == "Notes") spell(layer.root, i, layer.shape.steps) else degree(i, layer.shape.steps), c, Color(0xFF081216), if (big) 10f else 8f)
+                        }
+                    } else if (!inShape) {
+                        val r = minOf(15.dp.toPx(), fretH * 0.6f) * pulse
+                        drawCircle(off.copy(alpha = 0.25f * live), r * 1.8f, c)
+                        drawCircle(off, r, c, style = Stroke(3.dp.toPx()))
+                    }
+                }
             }
         }
         val previous = trail.filter { it != heard?.rem(12) }
