@@ -450,7 +450,15 @@ fun App() {
                                     TheoryStudioScreen(
                                         engine,
                                         settings,
-                                        onNav = { screen = AppScreen.MAIN; tab = it },
+                                        onNav = { id ->
+                                            screen = AppScreen.MAIN
+                                            tab = when (id) {
+                                                "read" -> AppTab.READ
+                                                "songs" -> AppTab.SONGS
+                                                "guitar" -> AppTab.GUITAR
+                                                else -> AppTab.DAILY
+                                            }
+                                        },
                                     )
                                 }
                                 AppScreen.EAR_TRAINING -> {
