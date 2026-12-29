@@ -93,7 +93,7 @@ import com.scriptura.metropulse.ui.SettingsScreen
 import com.scriptura.metropulse.ui.FavoritesScreen
 import com.scriptura.metropulse.ui.ChordsScreen
 import com.scriptura.metropulse.ui.EarTrainingScreen
-import com.scriptura.metropulse.ui.MusicTheoryScreen
+import com.scriptura.metropulse.ui.theory.TheoryStudioScreen
 import com.scriptura.metropulse.ui.visualizer.GuitarVisualizerScreen
 import com.scriptura.metropulse.ui.GuitarScreen
 import com.scriptura.metropulse.ui.HomeScreen
@@ -438,14 +438,19 @@ fun App() {
                                     ChordsScreen(engine, full = chordsFull, onToggleFull = { chordsFull = !chordsFull })
                                 }
                                 AppScreen.THEORY -> {
-                                    // Home Quick Access → Music Theory — the
-                                    // full-page reference (scales / intervals /
-                                    // chord building / circle of fifths); the
-                                    // system-back walk (AppScreen ≠ MAIN) pops it.
-                                    MusicTheoryScreen(
+                                    // v1.65.0 — Home Quick Access → Music Theory
+                                    // REBUILT from scratch as the "Harmonic
+                                    // Spatial Studio" (the user's master spec):
+                                    // root-key strip, holographic Circle-of-Fifths
+                                    // orb, 11 scale modes with energy nodes, the
+                                    // 4-instrument 3D glass scale deck, chord
+                                    // synthesis + progression looper + interval
+                                    // telemetry — one unified screen, own dark/
+                                    // light studio themes, no ear-training tab.
+                                    TheoryStudioScreen(
                                         engine,
-                                        onOpenEarTraining = { screen = AppScreen.EAR_TRAINING },
-                                        onClose = { screen = AppScreen.MAIN },
+                                        settings,
+                                        onNav = { screen = AppScreen.MAIN; tab = it },
                                     )
                                 }
                                 AppScreen.EAR_TRAINING -> {

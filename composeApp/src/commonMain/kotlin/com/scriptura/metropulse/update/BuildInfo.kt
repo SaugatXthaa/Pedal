@@ -5,15 +5,19 @@ package com.scriptura.metropulse.update
  * stay "local". Updates compare VERSION numbers: the prompt only fires when
  * the newest published release version is greater than VERSION_NAME. */
 object BuildInfo {
-    /* v1.64.0: the mic glow is SAME TO SAME as the user's screen-recording
-     * reference — the played pitch lights the dot of the SELECTED shape
-     * (one dot per note at its box/voicing position, several when a chord
-     * rings) as a hot WHITE dot with a bright white ring and a soft halo
-     * washing over the neighbouring fret cells, the string glows from the
-     * nut down to the dot, and the whole thing fades out in under a second
-     * leaving the plain layer dot — no lingering rings. Off-shape pitches
-     * keep the red ring. No paywall (user request). */
-    const val VERSION_NAME = "1.64.0"
+    /* v1.65.0: Music Theory REMOVED and rebuilt from scratch as the
+     * "Harmonic Spatial Studio" per the user's master spec — root-key
+     * strip, holographic Circle-of-Fifths orb (dual rings, constellation
+     * polygon, tap-any-node), all 11 scale modes with dual-halo energy
+     * nodes, the 4-instrument 3D glass scale deck (piano / guitar / bass /
+     * uke, fret spans), Block|Strum|Arp articulation, true CoF relative
+     * chords, live harmonic waveform + spectrum bars, 2×2 voicing pills,
+     * the 4-slot Roman-numeral progression looper (680 ms/beat) and
+     * interval telemetry, in Obsidian-dark ↔ Warm-Alabaster themes with
+     * the constellation theme toggle. Audio = the spec's additive voice
+     * over the app's native engines. Engine unit-tested in commonTest.
+     * No paywall (user request). */
+    const val VERSION_NAME = "1.65.0"
     const val BUILD_ID = "local"
 
     /* The release keystore certificate's SHA-256 (metropulse-release.keystore,
